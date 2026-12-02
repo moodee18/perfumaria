@@ -694,6 +694,35 @@ if ($route === 'admin/orders' && $method === 'GET') {
     jsonOut(['orders' => $pdo->query('SELECT * FROM WebOrder ORDER BY createdAt DESC LIMIT 100')->fetchAll()]);
 }
 
+if (preg_match('#^store/orders/track/([A-Za-z0-9_-]+)$#', $route, $m) && $method === 'GET') {
+    $folio = strtoupper(ltrim(trim($m[1]), '#'));
+    $rows = $pdo->query('SELECT id, customerName, shippingPostalCode, totalCents, status, createdAt FROM WebOrder ORDER BY createdAt DESC LIMIT 500')->fetchAll();
+    foreach ($rows as $o) {
+        $f = strtoupper(substr((string)$o['id'], -8));
+        if ($f === $folio || strtoupper((string)$o['id']) === $folio) {
+            jsonOut([
+                'folio' => $f,
+                'customerFirstName' => explode(' ', trim((string)$o['customerName']))[0],
+                'shippingPostalCode' => $o['shippingPostalCode'],
+                'totalCents' => (int)$o['totalCents'],
+                'status' => $o['status'],
+                'createdAt' => $o['createdAt'],
+            ]);
+        }
+    }
+    jsonOut(['error' => "No encontramos ningún pedido con el folio #{$folio}."], 404);
+}
+
+if (preg_match('#^admin/orders/([^/]+)/status$#', $route, $m) && $method === 'POST') {
+    requireAuth($pdo, ['ADMIN', 'MANAGER']);
+    $status = strtoupper((string)($body['status'] ?? ''));
+    if (!in_array($status, ['PAID', 'PREPARING', 'SHIPPED', 'FULFILLED', 'CANCELLED'], true)) {
+        jsonOut(['error' => 'Estado de pedido no válido.'], 400);
+    }
+    $pdo->prepare('UPDATE WebOrder SET status = ? WHERE id = ?')->execute([$status, $m[1]]);
+    jsonOut(['ok' => true, 'status' => $status]);
+}
+
 if (preg_match('#^admin/orders/([^/]+)/cancel$#', $route, $m) && $method === 'POST') {
     requireAuth($pdo, ['ADMIN', 'MANAGER']);
     $pdo->prepare('UPDATE WebOrder SET status = "CANCELLED" WHERE id = ?')->execute([$m[1]]);

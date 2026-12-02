@@ -63,7 +63,32 @@ export function LuxuryStoreHero({
   const [processingPay, setProcessingPay] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [orderConfirmation, setOrderConfirmation] = useState<{ folio: string; totalCents: number; status: string } | null>(null);
+  const [trackOpen, setTrackOpen] = useState(false);
+  const [trackFolio, setTrackFolio] = useState("");
+  const [trackError, setTrackError] = useState("");
+  const [trackedOrder, setTrackedOrder] = useState<{
+    folio: string;
+    customerFirstName: string;
+    shippingPostalCode: string;
+    totalCents: number;
+    status: string;
+    createdAt: string;
+  } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+
+  async function handleTrackOrder(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setTrackError("");
+    setTrackedOrder(null);
+    const clean = trackFolio.trim().replace(/^#/, "");
+    if (!clean) return;
+    try {
+      const res = await apiJson<NonNullable<typeof trackedOrder>>(`/api/store/orders/track/${encodeURIComponent(clean)}`);
+      setTrackedOrder(res);
+    } catch (err) {
+      setTrackError(err instanceof Error ? err.message : "No encontramos ese folio.");
+    }
+  }
 
   const bagItems = Object.entries(bag)
     .map(([id, qty]) => ({ product: publicProducts.find((p) => p.id === id), qty }))
@@ -166,6 +191,14 @@ export function LuxuryStoreHero({
           <a href="#coleccion-fragancias" onClick={(e) => { e.preventDefault(); scrollToCatalog(); }}>Colección</a>
           {standalone ? (
             <>
+              <button
+                type="button"
+                className="luxury-nav-pill"
+                style={{ background: "transparent", color: "#faf5ec", cursor: "pointer" }}
+                onClick={() => { setTrackError(""); setTrackedOrder(null); setTrackOpen(true); }}
+              >
+                Rastrear pedido
+              </button>
               <button
                 type="button"
                 className="luxury-nav-pill"
@@ -372,6 +405,17 @@ export function LuxuryStoreHero({
                     <small style={{ color: "var(--ink-muted)" }}>
                       Operación realizada en Pasarela de Prueba (sin cargo real). Ya aparece en el panel de Perfu María.
                     </small>
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={() => {
+                        setTrackFolio(orderConfirmation.folio);
+                        setCheckoutOpen(false);
+                        setTrackOpen(true);
+                      }}
+                    >
+                      Ver seguimiento de mi pedido #{orderConfirmation.folio}
+                    </button>
                     <button type="button" className="btn btn-primary" onClick={() => setCheckoutOpen(false)}>
                       Seguir explorando
                     </button>
@@ -432,6 +476,72 @@ export function LuxuryStoreHero({
                       </button>
                     </form>
                   </>
+                )}
+              </div>
+            </div>
+          )}
+          {trackOpen && (
+            <div className="modal-backdrop" onClick={() => setTrackOpen(false)}>
+              <div className="modal-dialog" style={{ color: "#181411" }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                  <h2>Seguimiento de pedido · Perfu María</h2>
+                  <button type="button" className="btn" onClick={() => setTrackOpen(false)}>Cerrar</button>
+                </div>
+                <form className="form-grid" onSubmit={handleTrackOrder}>
+                  <label>
+                    Ingresa tu folio de pedido (ej. A1B2C3D4)
+                    <input
+                      value={trackFolio}
+                      onChange={(e) => setTrackFolio(e.target.value)}
+                      placeholder="Escribe tu folio sin #"
+                      required
+                    />
+                  </label>
+                  <button type="submit" className="btn btn-primary">Consultar estado</button>
+                </form>
+
+                {trackError && <div className="alert alert-error" style={{ marginTop: 12 }}>{trackError}</div>}
+
+                {trackedOrder && (
+                  <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
+                    <div className="totals-box">
+                      <div className="totals-row"><span>Folio</span><strong>#{trackedOrder.folio}</strong></div>
+                      <div className="totals-row"><span>Cliente</span><strong>{trackedOrder.customerFirstName}</strong></div>
+                      <div className="totals-row"><span>Destino</span><strong>C.P. {trackedOrder.shippingPostalCode}</strong></div>
+                      <div className="totals-row"><span>Total</span><strong>{formatMxn(trackedOrder.totalCents)}</strong></div>
+                    </div>
+
+                    {trackedOrder.status === "CANCELLED" ? (
+                      <div className="alert alert-error">Este pedido fue cancelado.</div>
+                    ) : (
+                      <div style={{ display: "grid", gap: 8 }}>
+                        {([
+                          ["PAID", "1. Pedido recibido y pagado"],
+                          ["PREPARING", "2. En preparación en Perfu María"],
+                          ["SHIPPED", "3. Enviado a tu domicilio"],
+                          ["FULFILLED", "4. Entregado"],
+                        ] as const).map(([st, label], idx) => {
+                          const orderRank: Record<string, number> = { PENDING_PAYMENT: 0, PAID: 1, PREPARING: 2, SHIPPED: 3, FULFILLED: 4 };
+                          const done = (orderRank[trackedOrder.status] ?? 0) >= idx + 1;
+                          return (
+                            <div
+                              key={st}
+                              style={{
+                                padding: "10px 12px",
+                                borderRadius: 8,
+                                border: `1px solid ${done ? "var(--success)" : "var(--border)"}`,
+                                background: done ? "#e8f5ee" : "#faf7f2",
+                                color: done ? "var(--success)" : "var(--ink-muted)",
+                                fontWeight: done ? 600 : 400,
+                              }}
+                            >
+                              {done ? "✓ " : "○ "}{label}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

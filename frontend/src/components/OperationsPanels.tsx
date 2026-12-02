@@ -93,8 +93,10 @@ export function orderStatusLabel(status: string): string {
   const map: Record<string, string> = {
     PENDING_PAYMENT: "Pendiente de pago",
     PAID: "Pagado",
-    CANCELLED: "Cancelado",
+    PREPARING: "En preparación",
+    SHIPPED: "Enviado",
     FULFILLED: "Entregado",
+    CANCELLED: "Cancelado",
   };
   return map[status] ?? status;
 }
@@ -615,7 +617,26 @@ export function StoreCheckoutAndOrders({
                   <td>{o.shippingPostalCode}</td>
                   <td>{formatMxn(o.totalCents)}</td>
                   <td><span className="pill">{orderStatusLabel(o.status)}</span></td>
-                  <td>
+                  <td style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {o.status !== "CANCELLED" && o.status !== "FULFILLED" && (
+                      <>
+                        {o.status === "PAID" && (
+                          <button className="btn btn-gold" style={{ padding: "4px 8px", fontSize: "0.78rem" }} onClick={async () => { await apiJson(`/api/admin/orders/${o.id}/status`, { method: "POST", body: JSON.stringify({ status: "PREPARING" }) }); await onDone("Pedido marcado En preparación."); }}>
+                            Preparar
+                          </button>
+                        )}
+                        {o.status === "PREPARING" && (
+                          <button className="btn btn-primary" style={{ padding: "4px 8px", fontSize: "0.78rem" }} onClick={async () => { await apiJson(`/api/admin/orders/${o.id}/status`, { method: "POST", body: JSON.stringify({ status: "SHIPPED" }) }); await onDone("Pedido marcado como Enviado."); }}>
+                            Enviar
+                          </button>
+                        )}
+                        {o.status === "SHIPPED" && (
+                          <button className="btn btn-primary" style={{ padding: "4px 8px", fontSize: "0.78rem" }} onClick={async () => { await apiJson(`/api/admin/orders/${o.id}/status`, { method: "POST", body: JSON.stringify({ status: "FULFILLED" }) }); await onDone("Pedido marcado como Entregado."); }}>
+                            Entregado
+                          </button>
+                        )}
+                      </>
+                    )}
                     {o.status === "PENDING_PAYMENT" && (
                       <button
                         className="btn"
