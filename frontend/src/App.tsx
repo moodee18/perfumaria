@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiJson, Customer, formatMxn, Product, RawMaterial, User, WholesaleTier } from "./api";
 import { Code128LikeSvg, Ean13Svg, QrTokenBadge } from "./components/BarcodeSvg";
+import { CameraScannerModal } from "./components/CameraScannerModal";
 import { CashCutPanel, RegisterHistoryRow, RegisterSummaryCurrent } from "./components/CashCutPanel";
 import { DirectEssenceSelection, EssenceBuilderPos } from "./components/EssenceBuilderPos";
 import { ExecutiveDashboardPanel } from "./components/ExecutiveDashboardPanel";
@@ -107,6 +108,7 @@ export function App() {
 
   // POS estado
   const [posView, setPosView] = useState<"essence" | "ready">("ready");
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [scannerValue, setScannerValue] = useState("");
   const [manualSearch, setManualSearch] = useState("");
   const [onlyInStock, setOnlyInStock] = useState(true);
@@ -305,9 +307,8 @@ export function App() {
     setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, quantity: nextQty } : c)));
   }
 
-  async function handleScanSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const code = scannerValue.trim();
+  async function processScannedCode(rawCode: string) {
+    const code = rawCode.trim();
     setScannerValue("");
     setError("");
     if (!code) {
@@ -339,6 +340,11 @@ export function App() {
     } finally {
       window.requestAnimationFrame(() => scannerRef.current?.focus());
     }
+  }
+
+  async function handleScanSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    await processScannedCode(scannerValue);
   }
 
   const cartSummary = useMemo(() => {
@@ -638,6 +644,16 @@ export function App() {
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         {notice && <div className="alert alert-success" role="status">{notice}</div>}
 
+        {cameraOpen && (
+          <CameraScannerModal
+            onDetected={(code) => {
+              setCameraOpen(false);
+              void processScannedCode(code);
+            }}
+            onClose={() => setCameraOpen(false)}
+          />
+        )}
+
         {showHelp && (
           <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
             <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
@@ -665,13 +681,23 @@ export function App() {
                     <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
                       LECTOR DE CÓDIGO DE BARRAS O TARJETA
                     </label>
-                    <input
-                      ref={scannerRef}
-                      value={scannerValue}
-                      onChange={(e) => setScannerValue(e.target.value)}
-                      placeholder="Escanea el código del perfume, esencia o tarjeta…"
-                      autoComplete="off"
-                    />
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input
+                        ref={scannerRef}
+                        value={scannerValue}
+                        onChange={(e) => setScannerValue(e.target.value)}
+                        placeholder="Escanea el código del perfume, esencia o tarjeta…"
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-gold"
+                        style={{ whiteSpace: "nowrap" }}
+                        onClick={() => setCameraOpen(true)}
+                      >
+                        Abrir cámara
+                      </button>
+                    </div>
                   </form>
                   <div className="search-input-wrap">
                     <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
