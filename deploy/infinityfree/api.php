@@ -137,6 +137,29 @@ if ($route === 'auth/logout' && $method === 'POST') {
     jsonOut(['ok' => true]);
 }
 
+if ($route === 'admin/staff' && $method === 'GET') {
+    requireAuth($pdo, ['ADMIN']);
+    $users = $pdo->query('SELECT id, name, email, role, disabled, createdAt FROM User ORDER BY createdAt ASC')->fetchAll();
+    foreach ($users as &$u) { $u['disabled'] = (bool)$u['disabled']; }
+    jsonOut(['users' => $users]);
+}
+
+if (preg_match('#^admin/staff/([^/]+)$#', $route, $m) && $method === 'PUT') {
+    $actor = requireAuth($pdo, ['ADMIN']);
+    $targetId = $m[1];
+    $role = (string)($body['role'] ?? 'CASHIER');
+    $disabled = !empty($body['disabled']) ? 1 : 0;
+    if ($targetId === $actor['id'] && $disabled === 1) {
+        jsonOut(['error' => 'No puedes desactivar tu propia cuenta de administrador.'], 409);
+    }
+    $pdo->prepare('UPDATE User SET role = ?, disabled = ? WHERE id = ?')->execute([$role, $disabled, $targetId]);
+    if (!empty($body['password']) && strlen((string)$body['password']) >= 12) {
+        $pdo->prepare('UPDATE User SET passwordHash = ? WHERE id = ?')->execute([password_hash((string)$body['password'], PASSWORD_BCRYPT), $targetId]);
+    }
+    addAudit($pdo, $actor['id'], 'staff.updated', 'User', $targetId, ['actorName' => $actor['name'], 'role' => $role, 'disabled' => (bool)$disabled]);
+    jsonOut(['ok' => true]);
+}
+
 if ($route === 'admin/staff' && $method === 'POST') {
     $actor = requireAuth($pdo, ['ADMIN']);
     $email = strtolower(trim((string)($body['email'] ?? '')));

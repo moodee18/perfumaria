@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { apiJson, formatMxn, Product, RawMaterial, WholesaleTier } from "../api";
 
 export type SaleRecord = {
@@ -676,8 +676,88 @@ export function SecurityStaffAndTiersPanel({
   onDone: (msg: string) => Promise<void>;
   onError: (msg: string) => void;
 }) {
+  const [staffList, setStaffList] = useState<Array<{ id: string; name: string; email: string; role: string; disabled: boolean; createdAt: string }>>([]);
+
+  async function loadStaff() {
+    if (!isAdmin) return;
+    try {
+      const res = await apiJson<{ users: typeof staffList }>("/api/admin/staff");
+      setStaffList(res.users ?? []);
+    } catch {
+      // Ignorar si no tiene permisos
+    }
+  }
+
+  useEffect(() => {
+    void loadStaff();
+  }, [isAdmin]);
+
+  async function updateStaffMember(u: (typeof staffList)[number], nextRole: string, nextDisabled: boolean) {
+    try {
+      await apiJson(`/api/admin/staff/${u.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ role: nextRole, disabled: nextDisabled }),
+      });
+      await loadStaff();
+      await onDone(`Permisos de ${u.name} actualizados.`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "No se pudo actualizar el usuario.");
+    }
+  }
+
   return (
-    <div className="two-col" style={{ marginTop: 18 }}>
+    <div style={{ display: "grid", gap: 18, marginTop: 18 }}>
+      {isAdmin && (
+        <div className="card">
+          <h3>Control de usuarios y roles</h3>
+          <p style={{ color: "var(--ink-muted)", fontSize: "0.86rem", margin: "4px 0 12px" }}>
+            Cambia el rol o activa/desactiva el acceso de cualquier empleado. Cada cambio queda registrado.
+          </p>
+          <table className="table">
+            <thead>
+              <tr><th>Empleado</th><th>Correo</th><th>Rol / Permisos</th><th>Estado</th><th>Acción</th></tr>
+            </thead>
+            <tbody>
+              {staffList.map((u) => (
+                <tr key={u.id}>
+                  <td><strong>{u.name}</strong></td>
+                  <td><small>{u.email}</small></td>
+                  <td>
+                    <select
+                      value={u.role}
+                      onChange={(e) => void updateStaffMember(u, e.target.value, u.disabled)}
+                      style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid var(--border)" }}
+                    >
+                      <option value="ADMIN">Administrador</option>
+                      <option value="MANAGER">Gerente</option>
+                      <option value="CASHIER">Cajero / Vendedor</option>
+                      <option value="WAREHOUSE">Almacenista</option>
+                      <option value="FORMULATOR">Preparador</option>
+                      <option value="AUDITOR">Auditor</option>
+                    </select>
+                  </td>
+                  <td>
+                    <span className={`pill ${!u.disabled ? "pill-refill" : ""}`}>
+                      {u.disabled ? "Desactivado" : "Activo"}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void updateStaffMember(u, u.role, !u.disabled)}
+                    >
+                      {u.disabled ? "Activar" : "Desactivar"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="two-col">
       {isAdmin && (
         <div className="card">
           <h3>Agregar empleado al sistema</h3>
@@ -699,6 +779,7 @@ export function SecurityStaffAndTiersPanel({
                   }),
                 });
                 form.reset();
+                await loadStaff();
                 await onDone("Empleado agregado correctamente.");
               } catch (err) {
                 onError(err instanceof Error ? err.message : "No se pudo agregar al empleado.");
@@ -757,6 +838,7 @@ export function SecurityStaffAndTiersPanel({
             </tbody>
           </table>
         )}
+      </div>
       </div>
     </div>
   );

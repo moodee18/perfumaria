@@ -7,6 +7,7 @@ namespace Perfumaria.Api.Endpoints;
 
 public record LoginRequest(string Email, string Password);
 public record CreateStaffRequest(string Name, string Email, string Password, string Role);
+public record UpdateStaffRequest(string Role, bool Disabled, string? Password);
 
 public static class AuthEndpoints
 {
@@ -57,6 +58,49 @@ public static class AuthEndpoints
             {
                 user = user is null ? null : new { user.Id, user.Name, user.Email, user.Role }
             });
+        });
+
+        app.MapGet("/api/admin/staff", async (PerfumariaDbContext db, SecurityService security, HttpContext http) =>
+        {
+            var actor = await security.GetAuthenticatedUserAsync(http);
+            if (actor is null || actor.Role != Roles.Admin)
+                return Results.Json(new { error = "Solo Administración puede consultar usuarios." }, statusCode: 403);
+
+            var users = await db.Users
+                .OrderBy(u => u.CreatedAt)
+                .Select(u => new { u.Id, u.Name, u.Email, u.Role, u.Disabled, u.CreatedAt })
+                .ToListAsync();
+            return Results.Ok(new { users });
+        });
+
+        app.MapPut("/api/admin/staff/{id}", async (
+            string id,
+            UpdateStaffRequest req,
+            PerfumariaDbContext db,
+            SecurityService security,
+            HttpContext http) =>
+        {
+            var actor = await security.GetAuthenticatedUserAsync(http);
+            if (actor is null || actor.Role != Roles.Admin)
+                return Results.Json(new { error = "Solo Administración puede modificar roles y usuarios." }, statusCode: 403);
+
+            if (!Roles.All.Contains(req.Role))
+                return Results.BadRequest(new { error = "Rol no válido." });
+
+            if (id == actor.Id && req.Disabled)
+                return Results.Conflict(new { error = "No puedes desactivar tu propia cuenta." });
+
+            var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (target is null) return Results.NotFound(new { error = "Usuario no encontrado." });
+
+            target.Role = req.Role;
+            target.Disabled = req.Disabled;
+            if (!string.IsNullOrWhiteSpace(req.Password) && req.Password.Length >= 12)
+                target.PasswordHash = SecurityService.HashPassword(req.Password);
+
+            security.AddAudit(actor.Id, "staff.updated", "User", target.Id, new { actorName = actor.Name, target.Role, target.Disabled });
+            await db.SaveChangesAsync();
+            return Results.Ok(new { ok = true });
         });
 
         app.MapPost("/api/admin/staff", async (
