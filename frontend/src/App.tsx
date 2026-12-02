@@ -86,6 +86,7 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("pos");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -567,10 +568,14 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--gold)" }} />
-          <span>Perfu María</span>
+      {mobileMenuOpen && <div className="sidebar-backdrop" onClick={() => setMobileMenuOpen(false)} />}
+      <aside className={`sidebar ${mobileMenuOpen ? "is-open" : ""}`}>
+        <div className="brand" style={{ justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--gold)" }} />
+            <span>Perfu María</span>
+          </div>
+          <button type="button" className="mobile-close-btn" onClick={() => setMobileMenuOpen(false)} aria-label="Cerrar menú">✕</button>
         </div>
         <nav className="nav-list">
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
@@ -579,7 +584,7 @@ export function App() {
             ["cashcut", "Corte y Arqueo"],
             ["loyalty", "Clientes y Lealtad"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
-            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
               <span>{label}</span>
             </button>
           ))}
@@ -592,7 +597,7 @@ export function App() {
                 ["materials", "Inventario y Recetas"],
                 ["barcodes", "Códigos de barras"],
               ] as Array<[Tab, string]>).map(([id, label]) => (
-                <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+                <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
                   <span>{label}</span>
                 </button>
               ))}
@@ -604,7 +609,7 @@ export function App() {
             ...(user.role !== "CASHIER" ? ([["dashboard", "Panel de Dirección"]] as Array<[Tab, string]>) : []),
             ["store", "Tienda en línea"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
-            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
               <span>{label}</span>
             </button>
           ))}
@@ -619,9 +624,18 @@ export function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div>
-            <p className="eyebrow">PERFU MARÍA</p>
-            <h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menú"
+            >
+              ☰
+            </button>
+            <div>
+              <p className="eyebrow">PERFU MARÍA</p>
+              <h1>
               {tab === "pos" && "Caja y Ventas"}
               {tab === "cashcut" && "Corte de caja y Arqueo"}
               {tab === "products" && "Productos y Precios"}
@@ -631,6 +645,7 @@ export function App() {
               {tab === "store" && "Tienda en línea"}
               {tab === "dashboard" && "Panel de Dirección y Personal"}
             </h1>
+            </div>
           </div>
           <button
             className={`pill ${hasOpenRegister ? "pill-refill" : ""}`}
