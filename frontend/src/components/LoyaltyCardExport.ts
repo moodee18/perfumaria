@@ -169,8 +169,13 @@ export function openLoyaltyCardPdf(customer: Customer) {
     </style></head><body>
     <div class="card">
       <div>
-        <h1 class="brand">Perfu María</h1>
-        <div class="tag">${isWholesale ? "Tarjeta Digital Mayorista" : "Tarjeta Digital de Lealtad"}</div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+          <img src="${window.location.origin}/images/logo-perfumaria.png" alt="PerfuMaría" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #d4af64;" />
+          <div>
+            <h1 class="brand" style="margin:0;">Perfu María</h1>
+            <div class="tag" style="margin:0;">${isWholesale ? "Tarjeta Digital Mayorista" : "Tarjeta Digital de Lealtad"}</div>
+          </div>
+        </div>
         <div class="label">Titular</div>
         <div class="val">${customer.fullName}</div>
         <div class="label">${isWholesale ? "Compras acumuladas" : "Puntos disponibles"}</div>

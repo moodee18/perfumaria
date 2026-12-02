@@ -522,8 +522,13 @@ export function App() {
     return (
       <div className="login-wrapper">
         <div className="card login-card">
-          <p className="eyebrow">PERFU MARÍA</p>
-          <h1>Iniciar sesión</h1>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+            <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--gold)" }} />
+            <div>
+              <p className="eyebrow" style={{ margin: 0 }}>PERFU MARÍA</p>
+              <h1>Iniciar sesión</h1>
+            </div>
+          </div>
           <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
             Ingresa con tu correo y contraseña de empleado.
           </p>
@@ -558,7 +563,7 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">PM</span>
+          <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--gold)" }} />
           <span>Perfu María</span>
         </div>
         <nav className="nav-list">

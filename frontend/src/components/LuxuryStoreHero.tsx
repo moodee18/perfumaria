@@ -183,7 +183,7 @@ export function LuxuryStoreHero({
       {/* Encabezado transparente */}
       <header className="luxury-header">
         <div className="luxury-logo">
-          <span className="luxury-logo-mark">PM</span>
+          <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 42, height: 42, borderRadius: "50%", objectFit: "cover", border: "1.5px solid #d4af64" }} />
           <span>PERFU MARÍA</span>
         </div>
         <nav className="luxury-nav" aria-label="Navegación principal">
@@ -391,7 +391,10 @@ export function LuxuryStoreHero({
             <div className="modal-backdrop" onClick={() => setCheckoutOpen(false)}>
               <div className="modal-dialog" style={{ color: "#181411" }} onClick={(e) => e.stopPropagation()}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <h2>Finalizar pedido · Perfu María</h2>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover" }} />
+                    <h2>Finalizar pedido · Perfu María</h2>
+                  </div>
                   <button type="button" className="btn" onClick={() => setCheckoutOpen(false)}>Cerrar</button>
                 </div>
 

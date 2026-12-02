@@ -114,8 +114,13 @@ export function ExecutiveDashboardPanel({
         th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
         .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
       </style></head><body>
-      <h1>PERFU MARÍA · ${title}</h1>
-      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;">
+        <img src="${window.location.origin}/images/logo-perfumaria.png" alt="PerfuMaría" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #b59148;" />
+        <div>
+          <h1>PERFU MARÍA · ${title}</h1>
+          <div class="sub" style="margin:0;">Soriana Tapachula 17 Ote · Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+        </div>
+      </div>
       <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
       <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
       <script>window.onload = () => { window.print(); };</script>
@@ -322,8 +327,13 @@ export function ExecutiveDashboardPanel({
         th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
         .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
       </style></head><body>
-      <h1>PERFU MARÍA · ${title}</h1>
-      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;">
+        <img src="${window.location.origin}/images/logo-perfumaria.png" alt="PerfuMaría" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #b59148;" />
+        <div>
+          <h1>PERFU MARÍA · ${title}</h1>
+          <div class="sub" style="margin:0;">Soriana Tapachula 17 Ote · Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+        </div>
+      </div>
       <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
       <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
       <script>window.onload = () => { window.print(); };</script>
@@ -432,8 +442,13 @@ export function ExecutiveDashboardPanel({
         th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
         .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
       </style></head><body>
-      <h1>PERFU MARÍA · ${title}</h1>
-      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:8px;">
+        <img src="${window.location.origin}/images/logo-perfumaria.png" alt="PerfuMaría" style="width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #b59148;" />
+        <div>
+          <h1>PERFU MARÍA · ${title}</h1>
+          <div class="sub" style="margin:0;">Soriana Tapachula 17 Ote · Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+        </div>
+      </div>
       <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
       <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
       <script>window.onload = () => { window.print(); };</script>
