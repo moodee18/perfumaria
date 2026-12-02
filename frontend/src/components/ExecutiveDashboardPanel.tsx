@@ -74,6 +74,55 @@ export function ExecutiveDashboardPanel({
   );
   const maxTrend = Math.max(1, ...data.salesTrend.map((d) => d.totalCents));
 
+  function openPdfReport(kind: "sales" | "inventory") {
+    if (!data) return;
+    const win = window.open("", "_blank", "width=920,height=720");
+    if (!win) return;
+
+    const title = kind === "sales" ? "Reporte Ejecutivo de Ventas" : "Reporte de Inventario y Valuación";
+    const rowsHtml =
+      kind === "sales"
+        ? `
+          <tr><td>Ventas netas del periodo</td><td><strong>${formatMxn(data.netSalesCents)}</strong></td></tr>
+          <tr><td>Número de ventas</td><td>${data.salesCount}</td></tr>
+          <tr><td>Ticket promedio</td><td>${formatMxn(data.avgTicketCents)}</td></tr>
+          <tr><td>Devoluciones</td><td>${formatMxn(data.refundsCents)}</td></tr>
+          <tr><td>Costo estimado de insumos/productos</td><td>${formatMxn(data.productionCostCents)}</td></tr>
+          <tr><td>Gastos pagados de caja</td><td>${formatMxn(data.cashExpensesCents)}</td></tr>
+          <tr><td><strong>Utilidad bruta estimada</strong></td><td><strong>${formatMxn(data.estimatedGrossProfitCents)}</strong></td></tr>
+          <tr><td>Ingresos en Efectivo</td><td>${formatMxn(data.paymentBreakdown.cashCents)}</td></tr>
+          <tr><td>Ingresos con Tarjeta</td><td>${formatMxn(data.paymentBreakdown.cardCents)}</td></tr>
+          <tr><td>Ingresos por Transferencia</td><td>${formatMxn(data.paymentBreakdown.transferCents)}</td></tr>
+        `
+        : `
+          <tr><td>Valuación total del inventario</td><td><strong>${formatMxn(data.inventoryValuationCents)}</strong></td></tr>
+          <tr><td>Perfumes en existencia</td><td>${data.inventoryPiecesCount} piezas</td></tr>
+          <tr><td>Margen promedio estimado</td><td>${data.avgMarginPercent}%</td></tr>
+          <tr><td>Artículos agotados</td><td>${data.outOfStockCount}</td></tr>
+          <tr><td>Artículos en nivel mínimo</td><td>${data.criticalCount}</td></tr>
+          <tr><td>Esencia utilizada en el periodo</td><td>${data.essenceGramsUsed} g</td></tr>
+          <tr><td>Perfumol utilizado en el periodo</td><td>${data.perfumolGramsUsed} g</td></tr>
+        `;
+
+    win.document.write(`<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><title>${title}</title>
+      <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; color: #181411; padding: 32px; }
+        h1 { font-family: Georgia, serif; margin: 0 0 4px; }
+        .sub { color: #6c6258; font-size: 13px; margin-bottom: 24px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e6ddd0; font-size: 14px; }
+        th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
+        .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
+      </style></head><body>
+      <h1>PERFU MARÍA · ${title}</h1>
+      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
+      <script>window.onload = () => { window.print(); };</script>
+    </body></html>`);
+    win.document.close();
+  }
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
       {/* Barra superior ejecutiva con filtros de periodo */}
@@ -104,12 +153,12 @@ export function ExecutiveDashboardPanel({
           <button type="button" className="btn btn-gold" onClick={() => void loadExecutive(range)}>
             Actualizar
           </button>
-          <a className="btn" href={`/api/reports/sales.csv?range=${range}`} style={{ textDecoration: "none" }}>
-            Ventas Excel
-          </a>
-          <a className="btn" href="/api/reports/inventory.csv" style={{ textDecoration: "none" }}>
-            Inventario Excel
-          </a>
+          <button type="button" className="btn" onClick={() => openPdfReport("sales")}>
+            Ventas PDF
+          </button>
+          <button type="button" className="btn" onClick={() => openPdfReport("inventory")}>
+            Inventario PDF
+          </button>
           {isAdmin && (
             <a className="btn btn-primary" href="/api/admin/backup" style={{ textDecoration: "none" }}>
               Respaldo BD
@@ -233,7 +282,56 @@ export function ExecutiveDashboardPanel({
           <div style={{ display: "flex", alignItems: "flex-end", gap: 18, height: 180, padding: "12px 16px 0", borderBottom: "1px solid var(--border)" }}>
             {data.salesTrend.map((day) => {
               const heightPct = Math.max(12, Math.round((day.totalCents / maxTrend) * 100));
-              return (
+              function openPdfReport(kind: "sales" | "inventory") {
+    if (!data) return;
+    const win = window.open("", "_blank", "width=920,height=720");
+    if (!win) return;
+
+    const title = kind === "sales" ? "Reporte Ejecutivo de Ventas" : "Reporte de Inventario y Valuación";
+    const rowsHtml =
+      kind === "sales"
+        ? `
+          <tr><td>Ventas netas del periodo</td><td><strong>${formatMxn(data.netSalesCents)}</strong></td></tr>
+          <tr><td>Número de ventas</td><td>${data.salesCount}</td></tr>
+          <tr><td>Ticket promedio</td><td>${formatMxn(data.avgTicketCents)}</td></tr>
+          <tr><td>Devoluciones</td><td>${formatMxn(data.refundsCents)}</td></tr>
+          <tr><td>Costo estimado de insumos/productos</td><td>${formatMxn(data.productionCostCents)}</td></tr>
+          <tr><td>Gastos pagados de caja</td><td>${formatMxn(data.cashExpensesCents)}</td></tr>
+          <tr><td><strong>Utilidad bruta estimada</strong></td><td><strong>${formatMxn(data.estimatedGrossProfitCents)}</strong></td></tr>
+          <tr><td>Ingresos en Efectivo</td><td>${formatMxn(data.paymentBreakdown.cashCents)}</td></tr>
+          <tr><td>Ingresos con Tarjeta</td><td>${formatMxn(data.paymentBreakdown.cardCents)}</td></tr>
+          <tr><td>Ingresos por Transferencia</td><td>${formatMxn(data.paymentBreakdown.transferCents)}</td></tr>
+        `
+        : `
+          <tr><td>Valuación total del inventario</td><td><strong>${formatMxn(data.inventoryValuationCents)}</strong></td></tr>
+          <tr><td>Perfumes en existencia</td><td>${data.inventoryPiecesCount} piezas</td></tr>
+          <tr><td>Margen promedio estimado</td><td>${data.avgMarginPercent}%</td></tr>
+          <tr><td>Artículos agotados</td><td>${data.outOfStockCount}</td></tr>
+          <tr><td>Artículos en nivel mínimo</td><td>${data.criticalCount}</td></tr>
+          <tr><td>Esencia utilizada en el periodo</td><td>${data.essenceGramsUsed} g</td></tr>
+          <tr><td>Perfumol utilizado en el periodo</td><td>${data.perfumolGramsUsed} g</td></tr>
+        `;
+
+    win.document.write(`<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><title>${title}</title>
+      <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; color: #181411; padding: 32px; }
+        h1 { font-family: Georgia, serif; margin: 0 0 4px; }
+        .sub { color: #6c6258; font-size: 13px; margin-bottom: 24px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e6ddd0; font-size: 14px; }
+        th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
+        .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
+      </style></head><body>
+      <h1>PERFU MARÍA · ${title}</h1>
+      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
+      <script>window.onload = () => { window.print(); };</script>
+    </body></html>`);
+    win.document.close();
+  }
+
+  return (
                 <div key={day.dateLabel} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, height: "100%", justifyContent: "flex-end" }}>
                   <small style={{ fontWeight: 700, fontSize: "0.78rem" }}>{formatMxn(day.totalCents)}</small>
                   <div
@@ -294,7 +392,56 @@ export function ExecutiveDashboardPanel({
               ["Transferencia", data.paymentBreakdown.transferCents, "#3b5998"],
             ] as Array<[string, number, string]>).map(([label, amount, color]) => {
               const pct = Math.round((amount / totalPayments) * 100);
-              return (
+              function openPdfReport(kind: "sales" | "inventory") {
+    if (!data) return;
+    const win = window.open("", "_blank", "width=920,height=720");
+    if (!win) return;
+
+    const title = kind === "sales" ? "Reporte Ejecutivo de Ventas" : "Reporte de Inventario y Valuación";
+    const rowsHtml =
+      kind === "sales"
+        ? `
+          <tr><td>Ventas netas del periodo</td><td><strong>${formatMxn(data.netSalesCents)}</strong></td></tr>
+          <tr><td>Número de ventas</td><td>${data.salesCount}</td></tr>
+          <tr><td>Ticket promedio</td><td>${formatMxn(data.avgTicketCents)}</td></tr>
+          <tr><td>Devoluciones</td><td>${formatMxn(data.refundsCents)}</td></tr>
+          <tr><td>Costo estimado de insumos/productos</td><td>${formatMxn(data.productionCostCents)}</td></tr>
+          <tr><td>Gastos pagados de caja</td><td>${formatMxn(data.cashExpensesCents)}</td></tr>
+          <tr><td><strong>Utilidad bruta estimada</strong></td><td><strong>${formatMxn(data.estimatedGrossProfitCents)}</strong></td></tr>
+          <tr><td>Ingresos en Efectivo</td><td>${formatMxn(data.paymentBreakdown.cashCents)}</td></tr>
+          <tr><td>Ingresos con Tarjeta</td><td>${formatMxn(data.paymentBreakdown.cardCents)}</td></tr>
+          <tr><td>Ingresos por Transferencia</td><td>${formatMxn(data.paymentBreakdown.transferCents)}</td></tr>
+        `
+        : `
+          <tr><td>Valuación total del inventario</td><td><strong>${formatMxn(data.inventoryValuationCents)}</strong></td></tr>
+          <tr><td>Perfumes en existencia</td><td>${data.inventoryPiecesCount} piezas</td></tr>
+          <tr><td>Margen promedio estimado</td><td>${data.avgMarginPercent}%</td></tr>
+          <tr><td>Artículos agotados</td><td>${data.outOfStockCount}</td></tr>
+          <tr><td>Artículos en nivel mínimo</td><td>${data.criticalCount}</td></tr>
+          <tr><td>Esencia utilizada en el periodo</td><td>${data.essenceGramsUsed} g</td></tr>
+          <tr><td>Perfumol utilizado en el periodo</td><td>${data.perfumolGramsUsed} g</td></tr>
+        `;
+
+    win.document.write(`<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><title>${title}</title>
+      <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; color: #181411; padding: 32px; }
+        h1 { font-family: Georgia, serif; margin: 0 0 4px; }
+        .sub { color: #6c6258; font-size: 13px; margin-bottom: 24px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e6ddd0; font-size: 14px; }
+        th { background: #f3ede2; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
+        .footer { margin-top: 28px; font-size: 12px; color: #6c6258; }
+      </style></head><body>
+      <h1>PERFU MARÍA · ${title}</h1>
+      <div class="sub">Generado el ${new Date().toLocaleString("es-MX")} · Periodo: ${range.toUpperCase()}</div>
+      <table><thead><tr><th>Concepto</th><th>Importe / Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <div class="footer">Documento generado automáticamente desde el Panel de Dirección.</div>
+      <script>window.onload = () => { window.print(); };</script>
+    </body></html>`);
+    win.document.close();
+  }
+
+  return (
                 <div key={label} style={{ display: "grid", gap: 6 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }}>
                     <strong>{label}</strong>

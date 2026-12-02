@@ -30,6 +30,17 @@ export function ProductsManagerPanel({
   const [eLowStock, setELowStock] = useState("2");
   const [eAllowsRefill, setEAllowsRefill] = useState(true);
   const [eContainsAlcohol, setEContainsAlcohol] = useState(true);
+  const [eImageUrl, setEImageUrl] = useState("");
+  const [newImageUrl, setNewImageUrl] = useState("");
+
+  function readImageFile(file: File | undefined, onLoaded: (dataUrl: string) => void) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") onLoaded(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
 
   function startEdit(p: Product) {
     setStockTarget(null);
@@ -45,6 +56,7 @@ export function ProductsManagerPanel({
     setELowStock(String(p.lowStockAt));
     setEAllowsRefill(p.allowsRefill);
     setEContainsAlcohol(p.containsAlcohol);
+    setEImageUrl(p.imageUrl ?? "");
   }
 
   async function saveEdit(e: FormEvent<HTMLFormElement>) {
@@ -66,6 +78,7 @@ export function ProductsManagerPanel({
           containsAlcohol: eContainsAlcohol,
           allowsRefill: eAllowsRefill,
           active: true,
+          imageUrl: eImageUrl,
         }),
       });
       setEditing(null);
@@ -112,9 +125,11 @@ export function ProductsManagerPanel({
           lowStockAt: Number(fd.get("lowStockAt") || 2),
           containsAlcohol: fd.get("containsAlcohol") === "on",
           allowsRefill: fd.get("allowsRefill") === "on",
+          imageUrl: newImageUrl || null,
         }),
       });
       form.reset();
+      setNewImageUrl("");
       await onDone("Nuevo producto agregado al catálogo.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "No se pudo agregar el producto.");
@@ -154,6 +169,21 @@ export function ProductsManagerPanel({
               <label style={{ fontSize: "0.82rem" }}>Precio de rellenado ($)<input type="number" step="0.01" min="0" value={eRefillPrice} onChange={(e) => setERefillPrice(e.target.value)} placeholder="Opcional" style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} /></label>
               <label style={{ fontSize: "0.82rem" }}>Costo ($)<input type="number" step="0.01" min="0" required value={eCost} onChange={(e) => setECost(e.target.value)} style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} /></label>
               <label style={{ fontSize: "0.82rem" }}>Tamaño (ml)<input type="number" min="1" value={eVolumeMl} onChange={(e) => setEVolumeMl(e.target.value)} style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} /></label>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center" }}>
+              <div style={{ display: "grid", gap: 6 }}>
+                <label style={{ fontSize: "0.82rem" }}>
+                  Cambiar foto desde tu computadora
+                  <input type="file" accept="image/*" onChange={(e) => readImageFile(e.target.files?.[0], setEImageUrl)} style={{ display: "block", marginTop: 4 }} />
+                </label>
+                <label style={{ fontSize: "0.82rem" }}>
+                  O enlace de foto (URL)
+                  <input value={eImageUrl} onChange={(e) => setEImageUrl(e.target.value)} placeholder="/images/perfumes/..." style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} />
+                </label>
+              </div>
+              {eImageUrl && (
+                <img src={eImageUrl} alt="Vista previa" style={{ width: 72, height: 72, objectFit: "contain", borderRadius: 8, background: "#fff", border: "1px solid var(--border)", padding: 4 }} />
+              )}
             </div>
             <div style={{ display: "flex", gap: 14, fontSize: "0.84rem" }}>
               <label><input type="checkbox" checked={eAllowsRefill} onChange={(e) => setEAllowsRefill(e.target.checked)} /> Permite rellenado</label>
@@ -201,9 +231,16 @@ export function ProductsManagerPanel({
             {filtered.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <strong>{p.name}</strong>
-                  <br />
-                  <small style={{ color: "var(--ink-muted)" }}>{p.brand} · {p.presentation}</small>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    {p.imageUrl && (
+                      <img src={p.imageUrl} alt={p.name} style={{ width: 42, height: 42, objectFit: "contain", borderRadius: 6, background: "#f7f6f4", padding: 2 }} />
+                    )}
+                    <div>
+                      <strong>{p.name}</strong>
+                      <br />
+                      <small style={{ color: "var(--ink-muted)" }}>{p.brand} · {p.presentation}</small>
+                    </div>
+                  </div>
                 </td>
                 <td><strong>{formatMxn(p.priceCents)}</strong></td>
                 <td>{p.allowsRefill ? formatMxn(p.refillPriceCents ?? p.priceCents) : "—"}</td>
@@ -249,9 +286,25 @@ export function ProductsManagerPanel({
           <label>Costo ($)<input name="cost" type="number" step="0.01" min="0" defaultValue="0" /></label>
           <label>Cantidad inicial disponible<input name="stock" type="number" min="0" defaultValue="10" required /></label>
           <label>Avisar cuando quede menos de<input name="lowStockAt" type="number" min="0" defaultValue="2" required /></label>
+          <label>
+            Foto del perfume (desde tu computadora)
+            <input type="file" accept="image/*" onChange={(e) => readImageFile(e.target.files?.[0], setNewImageUrl)} />
+          </label>
+          <label>O enlace de imagen (opcional)<input value={newImageUrl} onChange={(e) => setNewImageUrl(e.target.value)} placeholder="https://... o /images/perfumes/..." /></label>
+          {newImageUrl && (
+            <img src={newImageUrl} alt="Vista previa" style={{ width: 84, height: 84, objectFit: "contain", borderRadius: 8, background: "#f7f6f4", border: "1px solid var(--border)", padding: 4 }} />
+          )}
           <label style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
             <input name="allowsRefill" type="checkbox" defaultChecked /> Se puede vender en rellenado
           </label>
+          <label>
+            Foto del perfume (desde tu computadora)
+            <input type="file" accept="image/*" onChange={(e) => readImageFile(e.target.files?.[0], setNewImageUrl)} />
+          </label>
+          <label>O enlace de imagen (opcional)<input value={newImageUrl} onChange={(e) => setNewImageUrl(e.target.value)} placeholder="https://... o /images/perfumes/..." /></label>
+          {newImageUrl && (
+            <img src={newImageUrl} alt="Vista previa" style={{ width: 84, height: 84, objectFit: "contain", borderRadius: 8, background: "#f7f6f4", border: "1px solid var(--border)", padding: 4 }} />
+          )}
           <label style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
             <input name="containsAlcohol" type="checkbox" defaultChecked /> Contiene alcohol
           </label>

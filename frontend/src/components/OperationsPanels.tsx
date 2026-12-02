@@ -489,95 +489,118 @@ export function StoreCheckoutAndOrders({
   onError: (msg: string) => void;
 }) {
   const [webCart, setWebCart] = useState<Record<string, number>>({});
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const cartEntries = Object.entries(webCart)
     .map(([id, qty]) => ({ product: products.find((p) => p.id === id), qty }))
     .filter((x): x is { product: Product; qty: number } => Boolean(x.product && x.qty > 0));
+  const totalItems = cartEntries.reduce((s, x) => s + x.qty, 0);
   const total = cartEntries.reduce((sum, x) => sum + x.product.priceCents * x.qty, 0);
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
-      <div className="two-col">
-        <div className="card">
-          <h2>Catálogo de tienda en línea</h2>
-          <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
-            Envíos a toda la República Mexicana. Solo se muestran productos con existencia disponible.
-          </p>
-          <div className="catalog-cards" style={{ marginTop: 12 }}>
-            {products.filter((p) => p.stockOnHand > 0).map((p) => (
-              <article className="perfume-card" key={p.id}>
+      <div className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 14 }}>
+          <div>
+            <h2>Catálogo de tienda en línea</h2>
+            <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem", margin: "4px 0 0" }}>
+              Envíos a toda la República Mexicana. Solo se muestran productos con existencia disponible.
+            </p>
+          </div>
+          <button type="button" className="btn btn-gold" onClick={() => setCheckoutOpen(true)}>
+            Ver carrito y solicitar pedido ({totalItems}) · {formatMxn(total)}
+          </button>
+        </div>
+
+        <div className="catalog-cards">
+          {products.filter((p) => p.stockOnHand > 0).map((p) => (
+            <article className="perfume-card" key={p.id}>
+              {p.imageUrl ? (
+                <div className="perfume-photo-box">
+                  <img src={p.imageUrl} alt={p.name} />
+                </div>
+              ) : (
                 <div className="perfume-monogram">
                   <strong>{p.brand.slice(0, 1)}</strong>
                   <span>{p.presentation}</span>
                 </div>
-                <h3>{p.name}</h3>
-                <small style={{ color: "var(--ink-muted)" }}>{p.brand} · {p.fragrance}</small>
-                <strong>{formatMxn(p.priceCents)}</strong>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => setWebCart((cur) => ({ ...cur, [p.id]: Math.min(p.stockOnHand, (cur[p.id] ?? 0) + 1) }))}
-                >
-                  Agregar al carrito
-                </button>
-              </article>
-            ))}
-          </div>
-        </div>
-
-        <div className="card">
-          <h3>Datos para pedido en línea</h3>
-          {cartEntries.length === 0 ? (
-            <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>Elige perfumes del catálogo para solicitar envío.</p>
-          ) : (
-            <div className="totals-box" style={{ marginBottom: 12 }}>
-              {cartEntries.map(({ product, qty }) => (
-                <div className="totals-row" key={product.id}>
-                  <span>{qty} × {product.name}</span>
-                  <strong>{formatMxn(product.priceCents * qty)}</strong>
-                </div>
-              ))}
-              <div className="totals-row grand"><span>Total estimado</span><strong>{formatMxn(total)}</strong></div>
-            </div>
-          )}
-          <form
-            className="form-grid"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const fd = new FormData(form);
-              try {
-                await apiJson("/api/store/checkout", {
-                  method: "POST",
-                  body: JSON.stringify({
-                    idempotencyKey: crypto.randomUUID(),
-                    customerName: fd.get("customerName"),
-                    customerEmail: fd.get("customerEmail"),
-                    customerPhone: fd.get("customerPhone"),
-                    shippingAddress: fd.get("shippingAddress"),
-                    shippingPostalCode: fd.get("shippingPostalCode"),
-                    privacyConsent: fd.get("privacyConsent") === "on",
-                    lines: cartEntries.map((x) => ({ productId: x.product.id, quantity: x.qty })),
-                  }),
-                });
-                form.reset();
-                setWebCart({});
-                await onDone("Pedido registrado. Queda pendiente de confirmar pago y envío.");
-              } catch (err) {
-                onError(err instanceof Error ? err.message : "No se pudo registrar el pedido.");
-              }
-            }}
-          >
-            <label>Nombre completo<input name="customerName" required /></label>
-            <label>Correo electrónico<input name="customerEmail" type="email" required /></label>
-            <label>Teléfono / WhatsApp<input name="customerPhone" required /></label>
-            <label>Dirección de entrega<input name="shippingAddress" required /></label>
-            <label>Código Postal (5 dígitos)<input name="shippingPostalCode" pattern="\d{5}" required placeholder="30700" /></label>
-            <label style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <input name="privacyConsent" type="checkbox" required /> Acepto el Aviso de Privacidad
-            </label>
-            <button className="btn btn-gold" disabled={cartEntries.length === 0} type="submit">Solicitar pedido</button>
-          </form>
+              )}
+              <h3 style={{ fontSize: "0.98rem" }}>{p.name}</h3>
+              <small style={{ color: "var(--ink-muted)" }}>{p.brand} · {p.fragrance}</small>
+              <strong>{formatMxn(p.priceCents)}</strong>
+              <button
+                className="btn btn-primary"
+                style={{ marginTop: "auto" }}
+                onClick={() => setWebCart((cur) => ({ ...cur, [p.id]: Math.min(p.stockOnHand, (cur[p.id] ?? 0) + 1) }))}
+              >
+                Agregar al carrito
+              </button>
+            </article>
+          ))}
         </div>
       </div>
+
+      {checkoutOpen && (
+        <div className="modal-backdrop" onClick={() => setCheckoutOpen(false)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h2>Datos para pedido en línea</h2>
+              <button type="button" className="btn" onClick={() => setCheckoutOpen(false)}>Cerrar</button>
+            </div>
+            {cartEntries.length === 0 ? (
+              <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>Tu carrito está vacío. Agrega perfumes del catálogo primero.</p>
+            ) : (
+              <div className="totals-box" style={{ marginBottom: 14 }}>
+                {cartEntries.map(({ product, qty }) => (
+                  <div className="totals-row" key={product.id}>
+                    <span>{qty} × {product.name}</span>
+                    <strong>{formatMxn(product.priceCents * qty)}</strong>
+                  </div>
+                ))}
+                <div className="totals-row grand"><span>Total estimado</span><strong>{formatMxn(total)}</strong></div>
+              </div>
+            )}
+            <form
+              className="form-grid"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                const fd = new FormData(form);
+                try {
+                  await apiJson("/api/store/checkout", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      idempotencyKey: crypto.randomUUID(),
+                      customerName: fd.get("customerName"),
+                      customerEmail: fd.get("customerEmail"),
+                      customerPhone: fd.get("customerPhone"),
+                      shippingAddress: fd.get("shippingAddress"),
+                      shippingPostalCode: fd.get("shippingPostalCode"),
+                      privacyConsent: fd.get("privacyConsent") === "on",
+                      lines: cartEntries.map((x) => ({ productId: x.product.id, quantity: x.qty })),
+                    }),
+                  });
+                  form.reset();
+                  setWebCart({});
+                  setCheckoutOpen(false);
+                  await onDone("Pedido registrado. Queda pendiente de confirmar pago y envío.");
+                } catch (err) {
+                  onError(err instanceof Error ? err.message : "No se pudo registrar el pedido.");
+                }
+              }}
+            >
+              <label>Nombre completo<input name="customerName" required /></label>
+              <label>Correo electrónico<input name="customerEmail" type="email" required /></label>
+              <label>Teléfono / WhatsApp<input name="customerPhone" required /></label>
+              <label>Dirección de entrega<input name="shippingAddress" required /></label>
+              <label>Código Postal (5 dígitos)<input name="shippingPostalCode" pattern="\d{5}" required placeholder="30700" /></label>
+              <label style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                <input name="privacyConsent" type="checkbox" required /> Acepto el Aviso de Privacidad
+              </label>
+              <button className="btn btn-gold" disabled={cartEntries.length === 0} type="submit">Solicitar pedido</button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {canManageOrders && (
         <div className="card">

@@ -116,6 +116,7 @@ public static class BarcodeAndMaterialsEndpoints
             if (actor is null) return Results.Unauthorized();
 
             var materials = await db.RawMaterials
+                .Where(m => m.Active)
                 .Include(m => m.Lots.Where(l => l.RemainingQty > 0))
                 .OrderBy(m => m.MaterialType)
                 .ThenBy(m => m.Name)

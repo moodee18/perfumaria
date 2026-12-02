@@ -26,7 +26,7 @@ export function PublicQrCardView({ qrToken }: { qrToken: string }) {
   return (
     <div className="login-wrapper">
       <div className="card login-card" style={{ textAlign: "center" }}>
-        <p className="eyebrow">ATELIER PERFUMERÍA · TARJETA DIGITAL</p>
+        <p className="eyebrow">PERFU MARÍA · TARJETA DIGITAL</p>
         {error && <div className="alert alert-error">{error}</div>}
         {!card && !error && <p>Consultando tarjeta…</p>}
         {card && (

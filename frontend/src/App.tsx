@@ -4,6 +4,7 @@ import { Code128LikeSvg, Ean13Svg, QrTokenBadge } from "./components/BarcodeSvg"
 import { CashCutPanel, RegisterHistoryRow, RegisterSummaryCurrent } from "./components/CashCutPanel";
 import { DirectEssenceSelection, EssenceBuilderPos } from "./components/EssenceBuilderPos";
 import { ExecutiveDashboardPanel } from "./components/ExecutiveDashboardPanel";
+import { downloadLoyaltyCardPngAndOpenWhatsApp, openLoyaltyCardPdf } from "./components/LoyaltyCardExport";
 import { LuxuryStoreHero } from "./components/LuxuryStoreHero";
 import { ProductsManagerPanel } from "./components/ProductsManagerPanel";
 import { PublicQrCardView } from "./components/PublicQrCardView";
@@ -105,7 +106,7 @@ export function App() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
 
   // POS estado
-  const [posView, setPosView] = useState<"essence" | "ready">("essence");
+  const [posView, setPosView] = useState<"essence" | "ready">("ready");
   const [scannerValue, setScannerValue] = useState("");
   const [manualSearch, setManualSearch] = useState("");
   const [onlyInStock, setOnlyInStock] = useState(true);
@@ -521,7 +522,7 @@ export function App() {
     return (
       <div className="login-wrapper">
         <div className="card login-card">
-          <p className="eyebrow">ATELIER PERFUMERÍA</p>
+          <p className="eyebrow">PERFU MARÍA</p>
           <h1>Iniciar sesión</h1>
           <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
             Ingresa con tu correo y contraseña de empleado.
@@ -557,8 +558,8 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">A</span>
-          <span>ATELIER</span>
+          <span className="brand-mark">PM</span>
+          <span>Perfu María</span>
         </div>
         <nav className="nav-list">
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
@@ -608,7 +609,7 @@ export function App() {
       <main className="main-area">
         <header className="topbar">
           <div>
-            <p className="eyebrow">ATELIER PERFUMERÍA</p>
+            <p className="eyebrow">PERFU MARÍA</p>
             <h1>
               {tab === "pos" && "Caja y Ventas"}
               {tab === "cashcut" && "Corte de caja y Arqueo"}
@@ -633,17 +634,19 @@ export function App() {
         {notice && <div className="alert alert-success" role="status">{notice}</div>}
 
         {showHelp && (
-          <div className="card" style={{ marginBottom: 18, borderColor: "var(--gold)", background: "var(--surface-alt)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3>Guía rápida de uso</h3>
-              <button className="btn" onClick={() => setShowHelp(false)}>Cerrar</button>
+          <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
+            <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <h2>Guía rápida de uso</h2>
+                <button className="btn" onClick={() => setShowHelp(false)}>Cerrar</button>
+              </div>
+              <ol style={{ margin: 0, paddingLeft: 20, fontSize: "0.92rem", lineHeight: 1.7 }}>
+                <li><strong>Abrir caja:</strong> entra a <em>Corte y Arqueo</em> e ingresa tu efectivo inicial antes de cobrar.</li>
+                <li><strong>Vender:</strong> en <em>Caja y Ventas</em> escanea un código o elige un perfume, selecciona método de pago y da clic en <em>Cobrar</em>.</li>
+                <li><strong>Inventario y etiquetas:</strong> en <em>Inventario y Recetas</em> puedes editar cantidades (siempre guarda quién lo hizo) y en <em>Códigos de barras</em> imprimir etiquetas.</li>
+                <li><strong>Cierre y reportes PDF:</strong> al final del turno haz el arqueo en <em>Corte y Arqueo</em> y genera tus reportes en PDF o respaldo desde <em>Panel de Dirección</em>.</li>
+              </ol>
             </div>
-            <ol style={{ margin: "10px 0 0", paddingLeft: 20, fontSize: "0.9rem", lineHeight: 1.6 }}>
-              <li><strong>Abrir caja:</strong> entra a <em>Corte y Arqueo</em> e ingresa tu efectivo inicial antes de cobrar.</li>
-              <li><strong>Vender:</strong> en <em>Caja y Ventas</em> escanea un código o elige fragancia + tamaño + envase (o rellenado), selecciona método de pago y da clic en <em>Cobrar</em>.</li>
-              <li><strong>Inventario y etiquetas:</strong> en <em>Inventario y Recetas</em> puedes editar cantidades (siempre guarda quién lo hizo) y en <em>Códigos de barras</em> imprimir etiquetas.</li>
-              <li><strong>Cierre y reportes:</strong> al final del turno haz el arqueo de billetes/monedas en <em>Corte y Arqueo</em> y descarga tus reportes a Excel o respaldo desde <em>Panel de Dirección</em>.</li>
-            </ol>
           </div>
         )}
 
@@ -720,10 +723,16 @@ export function App() {
 
                       return (
                         <article className="perfume-card" key={product.id}>
-                          <div className="perfume-monogram">
-                            <strong style={{ fontSize: "1.3rem" }}>{product.brand.slice(0, 1)}</strong>
-                            <span>{product.presentation}</span>
-                          </div>
+                          {product.imageUrl ? (
+                            <div className="perfume-photo-box">
+                              <img src={product.imageUrl} alt={product.name} />
+                            </div>
+                          ) : (
+                            <div className="perfume-monogram">
+                              <strong style={{ fontSize: "1.3rem" }}>{product.brand.slice(0, 1)}</strong>
+                              <span>{product.presentation}</span>
+                            </div>
+                          )}
                           <div>
                             <small style={{ color: "var(--ink-muted)" }}>{product.brand} · {product.fragrance}</small>
                             <h3 style={{ fontSize: "1rem", marginTop: 2 }}>{product.name}</h3>
@@ -1262,16 +1271,23 @@ export function App() {
                         {c.loyaltyCard && (
                           <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
                             <QrTokenBadge token={c.loyaltyCard.qrToken} />
-                            <div style={{ display: "flex", gap: 4 }}>
-                              <a
+                            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center" }}>
+                              <button
+                                type="button"
                                 className="btn-whatsapp"
-                                style={{ padding: "4px 8px", fontSize: "0.75rem" }}
-                                href={`https://wa.me/${c.phone.length === 10 ? `52${c.phone}` : c.phone}?text=${encodeURIComponent(`Hola ${c.fullName}, aquí tienes tu tarjeta de lealtad de Atelier Perfumería: ${window.location.origin}/?card=${c.loyaltyCard.qrToken}`)}`}
-                                target="_blank"
-                                rel="noreferrer"
+                                style={{ padding: "5px 9px", fontSize: "0.75rem", cursor: "pointer" }}
+                                onClick={() => downloadLoyaltyCardPngAndOpenWhatsApp(c)}
                               >
-                                Enviar por WhatsApp
-                              </a>
+                                Foto + WhatsApp
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: "5px 9px", fontSize: "0.75rem" }}
+                                onClick={() => openLoyaltyCardPdf(c)}
+                              >
+                                Tarjeta PDF
+                              </button>
                               {["ADMIN", "MANAGER"].includes(user.role) && (
                                 <button
                                   className="btn"

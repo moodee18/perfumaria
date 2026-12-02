@@ -20,7 +20,8 @@ public record CreateProductRequest(
     bool ContainsAlcohol,
     bool AllowsRefill,
     int? RefillPriceCents,
-    string? Description
+    string? Description,
+    string? ImageUrl
 );
 
 public record UpdateProductRequest(
@@ -35,7 +36,8 @@ public record UpdateProductRequest(
     int LowStockAt,
     bool ContainsAlcohol,
     bool AllowsRefill,
-    bool Active
+    bool Active,
+    string? ImageUrl
 );
 
 public record SetProductStockRequest(int NewStock, string Note);
@@ -99,7 +101,8 @@ public static class CatalogReturnsOrdersEndpoints
                 ContainsAlcohol = req.ContainsAlcohol,
                 AllowsRefill = req.AllowsRefill,
                 RefillPriceCents = req.RefillPriceCents,
-                Description = req.Description?.Trim() ?? ""
+                Description = req.Description?.Trim() ?? "",
+                ImageUrl = string.IsNullOrWhiteSpace(req.ImageUrl) ? null : req.ImageUrl.Trim()
             };
 
             db.Products.Add(product);
@@ -138,6 +141,8 @@ public static class CatalogReturnsOrdersEndpoints
             product.ContainsAlcohol = req.ContainsAlcohol;
             product.AllowsRefill = req.AllowsRefill;
             product.Active = req.Active;
+            if (req.ImageUrl is not null)
+                product.ImageUrl = string.IsNullOrWhiteSpace(req.ImageUrl) ? null : req.ImageUrl.Trim();
             product.UpdatedAt = DateTime.UtcNow;
 
             security.AddAudit(actor.Id, "product.updated", "Product", product.Id, new

@@ -106,8 +106,8 @@ export function LuxuryStoreHero({
       {/* Encabezado transparente */}
       <header className="luxury-header">
         <div className="luxury-logo">
-          <span className="luxury-logo-mark">A</span>
-          <span>ATELIER</span>
+          <span className="luxury-logo-mark">PM</span>
+          <span>PERFU MARÍA</span>
         </div>
         <nav className="luxury-nav" aria-label="Navegación principal">
           <a href="#etapas" onClick={(e) => { if (!standalone) { e.preventDefault(); scrollToCatalog(); } }}>Proceso</a>
@@ -138,7 +138,7 @@ export function LuxuryStoreHero({
           <div className="luxury-hero-scrim" aria-hidden="true" />
 
           <div className="luxury-hero-content" key={current.id}>
-            <p className="luxury-eyebrow">ATELIER PERFUMERÍA · ALTA FIJACIÓN</p>
+            <p className="luxury-eyebrow">PERFU MARÍA · ALTA FIJACIÓN</p>
             <h1 className="luxury-title">
               {current.titleLead}
               <br />
@@ -201,20 +201,53 @@ export function LuxuryStoreHero({
             </div>
           </section>
 
-          {/* Catálogo oscuro editorial ("Pide lo de siempre. O déjate sorprender.") */}
+          {/* Catálogo horizontal estilo shopping ("Ver Perfumes De Marca ›") */}
           <section id="coleccion-fragancias" className="moenda-dark-catalog">
             <div className="moenda-container">
-              <p className="luxury-eyebrow">NUESTRA COLECCIÓN</p>
-              <h2 className="moenda-heading-dark">
-                Pide lo de siempre.<br /><em>O déjate sorprender.</em>
-              </h2>
-              <div className="moenda-cards-row">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 26, flexWrap: "wrap", gap: 12 }}>
+                <div>
+                  <p className="luxury-eyebrow">NUESTRA COLECCIÓN</p>
+                  <h2 className="moenda-heading-dark" style={{ marginBottom: 0 }}>
+                    Ver Perfumes De Marca <em>›</em>
+                  </h2>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="carousel-arrow"
+                    aria-label="Anterior"
+                    onClick={() => document.getElementById("perfumes-strip")?.scrollBy({ left: -320, behavior: "smooth" })}
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    className="carousel-arrow"
+                    aria-label="Siguiente"
+                    onClick={() => document.getElementById("perfumes-strip")?.scrollBy({ left: 320, behavior: "smooth" })}
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+
+              <div id="perfumes-strip" className="perfumes-horizontal-strip">
                 {publicProducts.filter((p) => p.stockOnHand > 0).map((p) => (
-                  <article className="moenda-product-card" key={p.id}>
-                    <div className="moenda-product-badge">{p.presentation}</div>
-                    <small>{p.brand} · {p.fragrance}</small>
-                    <h3>{p.name}</h3>
-                    <div className="moenda-product-price">{formatMxn(p.priceCents)}</div>
+                  <article className="brand-perfume-card" key={p.id}>
+                    <div className="brand-perfume-img-wrap">
+                      {p.imageUrl ? (
+                        <img src={p.imageUrl} alt={p.name} loading="lazy" />
+                      ) : (
+                        <div className="perfume-monogram"><strong>{p.brand.slice(0, 1)}</strong><span>{p.presentation}</span></div>
+                      )}
+                      <span className="brand-perfume-size">{p.presentation}</span>
+                    </div>
+                    <div className="brand-perfume-body">
+                      <h3 className="brand-perfume-title">{p.name}</h3>
+                      <div className="brand-perfume-price">{formatMxn(p.priceCents)}</div>
+                      <small className="brand-perfume-brand">{p.brand} · {p.fragrance}</small>
+                      <small className="brand-perfume-shipping">Envío disponible a todo México</small>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -240,7 +273,7 @@ export function LuxuryStoreHero({
           <footer className="moenda-footer">
             <div className="moenda-container">
               <p>¿Ya elegiste tu fragancia?</p>
-              <div className="moenda-wordmark">atelier</div>
+              <div className="moenda-wordmark">Perfu María</div>
             </div>
           </footer>
         </>

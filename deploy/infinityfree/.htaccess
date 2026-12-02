@@ -1,0 +1,13 @@
+Options -Indexes
+RewriteEngine On
+
+# Bloquear acceso directo a la base de datos SQLite privada
+RewriteRule ^private_data/ - [F,L]
+
+# Enrutar todas las llamadas /api/* hacia api.php
+RewriteRule ^api/(.*)$ api.php?route=$1 [QSA,L]
+
+# Enrutar rutas del frontend React (SPA) a index.html
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]

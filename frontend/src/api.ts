@@ -74,6 +74,7 @@ export type Product = {
   fragrance: string;
   presentation: string;
   volumeMl: number | null;
+  imageUrl?: string | null;
   priceCents: number;
   costCents: number;
   stockOnHand: number;
