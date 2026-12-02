@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiJson, formatMxn, Product } from "../api";
 
 type StoryStep = {
@@ -57,7 +57,59 @@ export function LuxuryStoreHero({
   const [stepIndex, setStepIndex] = useState(0);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [publicProducts, setPublicProducts] = useState<Product[]>([]);
+  const [bag, setBag] = useState<Record<string, number>>({});
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [payMethod, setPayMethod] = useState<"CARD_TEST" | "SPEI_TEST" | "OXXO_TEST">("CARD_TEST");
+  const [processingPay, setProcessingPay] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [orderConfirmation, setOrderConfirmation] = useState<{ folio: string; totalCents: number; status: string } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+
+  const bagItems = Object.entries(bag)
+    .map(([id, qty]) => ({ product: publicProducts.find((p) => p.id === id), qty }))
+    .filter((x): x is { product: Product; qty: number } => Boolean(x.product && x.qty > 0));
+  const bagCount = bagItems.reduce((s, x) => s + x.qty, 0);
+  const bagTotalCents = bagItems.reduce((s, x) => s + x.product.priceCents * x.qty, 0);
+
+  function addToBag(product: Product) {
+    setBag((cur) => ({ ...cur, [product.id]: Math.min(product.stockOnHand, (cur[product.id] ?? 0) + 1) }));
+  }
+
+  async function submitPublicOrder(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setCheckoutError("");
+    setProcessingPay(true);
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    try {
+      const res = await apiJson<{ folio?: string; id: string; totalCents: number; status: string }>("/api/store/checkout", {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: crypto.randomUUID(),
+          customerName: fd.get("customerName"),
+          customerEmail: fd.get("customerEmail"),
+          customerPhone: fd.get("customerPhone"),
+          shippingAddress: fd.get("shippingAddress"),
+          shippingPostalCode: fd.get("shippingPostalCode"),
+          privacyConsent: fd.get("privacyConsent") === "on",
+          paymentMethod: payMethod,
+          testPaymentApproved: true,
+          lines: bagItems.map((x) => ({ productId: x.product.id, quantity: x.qty })),
+        }),
+      });
+      setOrderConfirmation({
+        folio: res.folio ?? res.id.slice(-8).toUpperCase(),
+        totalCents: res.totalCents ?? bagTotalCents,
+        status: res.status ?? "PAID",
+      });
+      setBag({});
+      form.reset();
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : "No se pudo procesar el pago de prueba.");
+    } finally {
+      setProcessingPay(false);
+    }
+  }
 
   useEffect(() => {
     if (!standalone) return;
@@ -113,7 +165,17 @@ export function LuxuryStoreHero({
           <a href="#etapas" onClick={(e) => { if (!standalone) { e.preventDefault(); scrollToCatalog(); } }}>Proceso</a>
           <a href="#coleccion-fragancias" onClick={(e) => { e.preventDefault(); scrollToCatalog(); }}>Colección</a>
           {standalone ? (
-            <a href="/" className="luxury-nav-pill">Acceso equipo</a>
+            <>
+              <button
+                type="button"
+                className="luxury-nav-pill"
+                style={{ background: "rgba(212,175,100,0.18)", color: "#faf5ec", cursor: "pointer" }}
+                onClick={() => { setOrderConfirmation(null); setCheckoutOpen(true); }}
+              >
+                Carrito ({bagCount})
+              </button>
+              <a href="/" className="luxury-nav-pill">Acceso equipo</a>
+            </>
           ) : (
             <a href="/?tienda=1" target="_blank" rel="noreferrer" className="luxury-nav-pill">Ver experiencia completa ↗</a>
           )}
@@ -211,7 +273,14 @@ export function LuxuryStoreHero({
                     Ver Perfumes De Marca <em>›</em>
                   </h2>
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    onClick={() => { setOrderConfirmation(null); setCheckoutOpen(true); }}
+                  >
+                    Ver carrito y pagar ({bagCount}) · {formatMxn(bagTotalCents)}
+                  </button>
                   <button
                     type="button"
                     className="carousel-arrow"
@@ -247,6 +316,14 @@ export function LuxuryStoreHero({
                       <div className="brand-perfume-price">{formatMxn(p.priceCents)}</div>
                       <small className="brand-perfume-brand">{p.brand} · {p.fragrance}</small>
                       <small className="brand-perfume-shipping">Envío disponible a todo México</small>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ marginTop: 8, width: "100%" }}
+                        onClick={() => addToBag(p)}
+                      >
+                        Agregar al carrito
+                      </button>
                     </div>
                   </article>
                 ))}
@@ -276,6 +353,89 @@ export function LuxuryStoreHero({
               <div className="moenda-wordmark">Perfu María</div>
             </div>
           </footer>
+
+          {checkoutOpen && (
+            <div className="modal-backdrop" onClick={() => setCheckoutOpen(false)}>
+              <div className="modal-dialog" style={{ color: "#181411" }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                  <h2>Finalizar pedido · Perfu María</h2>
+                  <button type="button" className="btn" onClick={() => setCheckoutOpen(false)}>Cerrar</button>
+                </div>
+
+                {orderConfirmation ? (
+                  <div style={{ display: "grid", gap: 12, textAlign: "center", padding: "12px 0" }}>
+                    <div className="alert alert-success">
+                      <strong>¡Pago de prueba aprobado!</strong> Tu pedido fue registrado correctamente.
+                    </div>
+                    <p style={{ margin: 0 }}>Folio de pedido: <strong>#{orderConfirmation.folio}</strong></p>
+                    <p style={{ margin: 0 }}>Total pagado: <strong>{formatMxn(orderConfirmation.totalCents)}</strong></p>
+                    <small style={{ color: "var(--ink-muted)" }}>
+                      Operación realizada en Pasarela de Prueba (sin cargo real). Ya aparece en el panel de Perfu María.
+                    </small>
+                    <button type="button" className="btn btn-primary" onClick={() => setCheckoutOpen(false)}>
+                      Seguir explorando
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {checkoutError && <div className="alert alert-error">{checkoutError}</div>}
+                    {bagItems.length === 0 ? (
+                      <p style={{ color: "var(--ink-muted)" }}>Tu carrito está vacío. Agrega al menos un perfume para pagar.</p>
+                    ) : (
+                      <div className="totals-box" style={{ marginBottom: 14 }}>
+                        {bagItems.map(({ product, qty }) => (
+                          <div className="totals-row" key={product.id}>
+                            <span>{qty} × {product.name}</span>
+                            <strong>{formatMxn(product.priceCents * qty)}</strong>
+                          </div>
+                        ))}
+                        <div className="totals-row grand"><span>Total a pagar</span><strong>{formatMxn(bagTotalCents)}</strong></div>
+                      </div>
+                    )}
+
+                    <form className="form-grid" onSubmit={submitPublicOrder}>
+                      <label>Nombre completo<input name="customerName" required /></label>
+                      <label>Correo electrónico<input name="customerEmail" type="email" required /></label>
+                      <label>Teléfono / WhatsApp<input name="customerPhone" required /></label>
+                      <label>Dirección de envío<input name="shippingAddress" required /></label>
+                      <label>Código Postal (5 dígitos)<input name="shippingPostalCode" pattern="\d{5}" required placeholder="30700" /></label>
+
+                      <div style={{ padding: 12, borderRadius: 10, background: "#f8f4ec", border: "1px solid var(--gold)", display: "grid", gap: 8 }}>
+                        <strong style={{ fontSize: "0.86rem" }}>Pasarela de pago (Modo prueba · Sin cargo real)</strong>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+                          {([
+                            ["CARD_TEST", "Tarjeta ••4242"],
+                            ["SPEI_TEST", "SPEI Prueba"],
+                            ["OXXO_TEST", "OXXO Prueba"],
+                          ] as const).map(([m, lbl]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              className={`btn ${payMethod === m ? "btn-primary" : ""}`}
+                              style={{ padding: "6px 4px", fontSize: "0.78rem" }}
+                              onClick={() => setPayMethod(m)}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <small style={{ color: "var(--ink-muted)", fontSize: "0.76rem" }}>
+                          No se capturan ni guardan datos reales de tarjeta; simula una aprobación exitosa para pruebas.
+                        </small>
+                      </div>
+
+                      <label style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                        <input name="privacyConsent" type="checkbox" required /> Acepto el Aviso de Privacidad
+                      </label>
+                      <button className="btn btn-gold" disabled={bagItems.length === 0 || processingPay} type="submit">
+                        {processingPay ? "Procesando pago de prueba…" : `Pagar ${formatMxn(bagTotalCents)} (Prueba)`}
+                      </button>
+                    </form>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

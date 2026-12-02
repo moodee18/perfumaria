@@ -653,16 +653,40 @@ if (preg_match('#^store/card/(.+)$#', $route, $m) && $method === 'GET') {
 
 if ($route === 'store/checkout' && $method === 'POST') {
     if (empty($body['privacyConsent'])) jsonOut(['error' => 'Acepta el Aviso de Privacidad.'], 400);
-    $tot = 0;
-    foreach ((array)($body['lines'] ?? []) as $l) {
-        $st = $pdo->prepare('SELECT priceCents FROM Product WHERE id = ?');
-        $st->execute([$l['productId']]);
-        $tot += (int)$st->fetchColumn() * max(1, (int)$l['quantity']);
+    $lines = (array)($body['lines'] ?? []);
+    if (!$lines) jsonOut(['error' => 'Tu carrito está vacío.'], 400);
+
+    $pdo->beginTransaction();
+    try {
+        $tot = 0;
+        foreach ($lines as $l) {
+            $qty = max(1, (int)($l['quantity'] ?? 1));
+            $st = $pdo->prepare('SELECT id, name, priceCents, stockOnHand FROM Product WHERE id = ? AND active = 1');
+            $st->execute([$l['productId']]);
+            $prod = $st->fetch();
+            if (!$prod || (int)$prod['stockOnHand'] < $qty) {
+                throw new RuntimeException('Existencia insuficiente para uno de los perfumes seleccionados.');
+            }
+            $tot += (int)$prod['priceCents'] * $qty;
+            if (!empty($body['testPaymentApproved'])) {
+                $pdo->prepare('UPDATE Product SET stockOnHand = stockOnHand - ?, updatedAt = ? WHERE id = ?')
+                    ->execute([$qty, nowIso(), $prod['id']]);
+            }
+        }
+        $oid = uid();
+        $status = !empty($body['testPaymentApproved']) ? 'PAID' : 'PENDING_PAYMENT';
+        $pdo->prepare('INSERT INTO WebOrder (id, customerName, customerEmail, customerPhone, shippingAddress, shippingPostalCode, totalCents, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([
+                $oid, trim((string)$body['customerName']), trim((string)$body['customerEmail']),
+                trim((string)$body['customerPhone']), trim((string)$body['shippingAddress']),
+                trim((string)$body['shippingPostalCode']), $tot, $status, nowIso(),
+            ]);
+        $pdo->commit();
+        jsonOut(['ok' => true, 'id' => $oid, 'folio' => strtoupper(substr($oid, -8)), 'totalCents' => $tot, 'status' => $status], 201);
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        jsonOut(['error' => $e->getMessage()], 409);
     }
-    $oid = uid();
-    $pdo->prepare('INSERT INTO WebOrder (id, customerName, customerEmail, customerPhone, shippingAddress, shippingPostalCode, totalCents, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, "PENDING_PAYMENT", ?)')
-        ->execute([$oid, trim((string)$body['customerName']), trim((string)$body['customerEmail']), trim((string)$body['customerPhone']), trim((string)$body['shippingAddress']), trim((string)$body['shippingPostalCode']), $tot, nowIso()]);
-    jsonOut(['ok' => true, 'id' => $oid], 201);
 }
 
 if ($route === 'admin/orders' && $method === 'GET') {
