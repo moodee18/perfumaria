@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+  FULFILLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum MovementType {
+  RECEIPT
+  ADJUSTMENT
+  POS_SALE
+  WEB_RESERVATION
+  RESERVATION_RELEASE
+  CUSTOMER_RETURN
+}
+
+enum SalePaymentMethod {
+  CASH
+}
+
+model User {
+  id             String        @id @default(cuid())
+  email          String        @unique
+  name           String
+  passwordHash   String
+  role           Role          @default(CASHIER)
+  disabled       Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  sales          Sale[]
+  movements      StockMovement[]
+  auditEvents    AuditEvent[]
+  registersOpened CashRegister[] @relation("RegisterOpenedBy")
+  registersClosed CashRegister[] @relation("RegisterClosedBy")
+  returns         SaleReturn[]    @relation("ReturnedBy")
+}
+
+model Product {
+  id               String          @id @default(cuid())
+  sku              String          @unique
+  barcode          String?         @unique
+  name             String
+  brand            String
+  fragrance        String
+  presentation      String
+  volumeMl         Int?
+  description      String           @default("")
+  imageUrl         String?
+  priceCents       Int
+  costCents        Int
+  stockOnHand      Int              @default(0)
+  lowStockAt       Int              @default(2)
+  containsAlcohol  Boolean          @default(false)
+  active           Boolean          @default(true)
+  packageWeightGrams Int?
+  packageLengthCm  Int?
+  packageWidthCm   Int?
+  packageHeightCm  Int?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  movements        StockMovement[]
+  saleLines        SaleLine[]
+  orderLines       OrderLine[]
+
+  @@index([active, name])
+  @@index([brand, fragrance])
+}
+
+model ProductBarcodeRegistry {
+  barcode   String   @id
+  productId String
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+model StockMovement {
+  id          String       @id @default(cuid())
+  productId   String
+  actorId     String?
+  type        MovementType
+  quantity    Int
+  note        String
+  referenceId String?
+  createdAt   DateTime     @default(now())
+  product     Product      @relation(fields: [productId], references: [id])
+  actor       User?        @relation(fields: [actorId], references: [id])
+
+  @@index([productId, createdAt])
+  @@index([referenceId])
+}
+
+model PackageProfile {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  tareWeightGrams Int
+  lengthCm        Int
+  widthCm         Int
+  heightCm        Int
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model CashRegister {
+  id               String    @id @default(cuid())
+  openingCents     Int
+  closingCents     Int?
+  refundCents      Int       @default(0)
+  openedAt         DateTime  @default(now())
+  closedAt         DateTime?
+  openedById       String
+  closedById       String?
+  openedBy         User      @relation("RegisterOpenedBy", fields: [openedById], references: [id])
+  closedBy         User?     @relation("RegisterClosedBy", fields: [closedById], references: [id])
+  sales            Sale[]
+}
+
+model Sale {
+  id              String             @id @default(cuid())
+  idempotencyKey  String             @unique
+  receiptNumber   Int                @unique @default(autoincrement())
+  cashierId       String
+  registerId      String
+  subtotalCents   Int
+  totalCents      Int
+  paymentMethod   SalePaymentMethod  @default(CASH)
+  createdAt       DateTime           @default(now())
+  cashier         User               @relation(fields: [cashierId], references: [id])
+  register        CashRegister       @relation(fields: [registerId], references: [id])
+  lines           SaleLine[]
+}
+
+model SaleLine {
+  id              String  @id @default(cuid())
+  saleId          String
+  productId       String
+  quantity        Int
+  unitPriceCents  Int
+  lineTotalCents  Int
+  returnedQuantity Int      @default(0)
+  sale            Sale    @relation(fields: [saleId], references: [id])
+  product         Product @relation(fields: [productId], references: [id])
+  returns         SaleReturn[]
+}
+
+model SaleReturn {
+  id          String   @id @default(cuid())
+  idempotencyKey String @unique
+  saleLineId  String
+  cashierId   String
+  quantity    Int
+  refundCents Int
+  reason      String
+  createdAt   DateTime @default(now())
+  saleLine    SaleLine @relation(fields: [saleLineId], references: [id])
+  cashier     User     @relation("ReturnedBy", fields: [cashierId], references: [id])
+}
+
+model Order {
+  id                String        @id @default(cuid())
+  idempotencyKey    String        @unique
+  customerName      String
+  customerEmail     String
+  customerPhone     String
+  shippingAddress   String
+  shippingPostalCode String
+  privacyNoticeVersion String
+  privacyAcceptedAt DateTime @default(now())
+  subtotalCents     Int
+  totalCents        Int
+  status            OrderStatus   @default(PENDING_PAYMENT)
+  paymentStatus     PaymentStatus @default(UNPAID)
+  expiresAt         DateTime
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  lines             OrderLine[]
+}
+
+model OrderLine {
+  id              String  @id @default(cuid())
+  orderId         String
+  productId       String
+  quantity        Int
+  unitPriceCents  Int
+  lineTotalCents  Int
+  order           Order   @relation(fields: [orderId], references: [id])
+  product         Product @relation(fields: [productId], references: [id])
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String
+  eventId     String
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, eventId])
+}
+
+model AuditEvent {
+  id          String   @id @default(cuid())
+  actorId     String?
+  action      String
+  entityType  String
+  entityId    String?
+  details     Json
+  createdAt   DateTime @default(now())
+  actor       User?    @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}

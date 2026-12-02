@@ -1,0 +1,1384 @@
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiJson, Customer, formatMxn, Product, RawMaterial, User, WholesaleTier } from "./api";
+import { Code128LikeSvg, Ean13Svg, QrTokenBadge } from "./components/BarcodeSvg";
+import { CashCutPanel, RegisterHistoryRow, RegisterSummaryCurrent } from "./components/CashCutPanel";
+import { DirectEssenceSelection, EssenceBuilderPos } from "./components/EssenceBuilderPos";
+import { ExecutiveDashboardPanel } from "./components/ExecutiveDashboardPanel";
+import { LuxuryStoreHero } from "./components/LuxuryStoreHero";
+import { ProductsManagerPanel } from "./components/ProductsManagerPanel";
+import { PublicQrCardView } from "./components/PublicQrCardView";
+import {
+  MaterialMovement,
+  materialTypeLabel,
+  ProductAndLotForms,
+  ProductMovement,
+  ReturnsPanel,
+  roleLabel,
+  SaleRecord,
+  SecurityEventRecord,
+  SecurityStaffAndTiersPanel,
+  StoreCheckoutAndOrders,
+  WebOrderRecord,
+} from "./components/OperationsPanels";
+
+type Tab = "pos" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard";
+
+type CartItem = {
+  key: string;
+  kind: "PRODUCT" | "ESSENCE";
+  product?: Product;
+  essence?: RawMaterial;
+  container?: RawMaterial | null;
+  essenceGrams?: number;
+  perfumolGrams?: number;
+  unitPriceCents?: number;
+  label: string;
+  serviceMode: "WITH_CONTAINER" | "REFILL" | "PURE_ESSENCE";
+  volumeMl: number;
+  quantity: number;
+};
+
+type ScannedCard = {
+  qrToken: string;
+  cardType: "RETAIL" | "WHOLESALE";
+  customer: Customer;
+};
+
+type DashboardSummary = {
+  salesTodayCents: number;
+  salesCountToday: number;
+  unitsSoldToday: number;
+  essenceGramsToday: number;
+  perfumolGramsToday: number;
+  customersCount: number;
+  alertsCount: number;
+  lowRawMaterials: Array<{ id: string; internalCode: string; name: string; stockOnHand: number; minStock: number; unitOfMeasure: string }>;
+  lowProducts: Array<{ id: string; sku: string; name: string; stockOnHand: number; lowStockAt: number }>;
+};
+
+function getAvailableUnits(product: Product, mode: "WITH_CONTAINER" | "REFILL", volumeMl: number, allMaterials: RawMaterial[]): number {
+  const formula = product.formulas?.[0];
+  if (!formula) {
+    return Math.max(0, product.stockOnHand);
+  }
+  const scale = volumeMl / formula.baseVolumeMl;
+  const essence = allMaterials.find((m) => m.id === formula.essenceMaterialId) ?? formula.essenceMaterial;
+  const perfumol = allMaterials.find((m) => m.id === formula.perfumolMaterialId) ?? formula.perfumolMaterial;
+  if (!essence || !perfumol) return 0;
+
+  const needEssence = formula.essenceGrams * scale;
+  const needPerfumol = formula.perfumolGrams * scale;
+  let maxUnits = needEssence > 0 ? Math.floor(essence.stockOnHand / needEssence) : 9999;
+  if (needPerfumol > 0) {
+    maxUnits = Math.min(maxUnits, Math.floor(perfumol.stockOnHand / needPerfumol));
+  }
+  if (mode === "WITH_CONTAINER" && formula.containerMaterialId) {
+    const container = allMaterials.find((m) => m.id === formula.containerMaterialId) ?? formula.containerMaterial;
+    if (!container) return 0;
+    maxUnits = Math.min(maxUnits, Math.floor(container.stockOnHand));
+  }
+  return Math.max(0, maxUnits);
+}
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>("pos");
+  const [showHelp, setShowHelp] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // Datos principales
+  const [products, setProducts] = useState<Product[]>([]);
+  const [materials, setMaterials] = useState<RawMaterial[]>([]);
+  const [materialMovements, setMaterialMovements] = useState<MaterialMovement[]>([]);
+  const [productMovements, setProductMovements] = useState<ProductMovement[]>([]);
+  const [sales, setSales] = useState<SaleRecord[]>([]);
+  const [orders, setOrders] = useState<WebOrderRecord[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<SecurityEventRecord[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [tiers, setTiers] = useState<WholesaleTier[]>([]);
+  const [registerSummary, setRegisterSummary] = useState<{ current: RegisterSummaryCurrent | null; history: RegisterHistoryRow[] }>({
+    current: null,
+    history: [],
+  });
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+
+  // POS estado
+  const [posView, setPosView] = useState<"essence" | "ready">("essence");
+  const [scannerValue, setScannerValue] = useState("");
+  const [manualSearch, setManualSearch] = useState("");
+  const [onlyInStock, setOnlyInStock] = useState(true);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [activeCard, setActiveCard] = useState<ScannedCard | null>(null);
+  const [pointsToRedeem, setPointsToRedeem] = useState(0);
+  const [applyWholesale, setApplyWholesale] = useState(false);
+  const scannerRef = useRef<HTMLInputElement>(null);
+
+  // Edición directa de existencia de materias primas
+  const [editingMaterial, setEditingMaterial] = useState<RawMaterial | null>(null);
+  const [newMaterialQty, setNewMaterialQty] = useState("");
+  const [materialReason, setMaterialReason] = useState("");
+
+  // Códigos de barras
+  const [pendingProductBarcodes, setPendingProductBarcodes] = useState<Product[]>([]);
+  const [assignedProductBarcodes, setAssignedProductBarcodes] = useState<Product[]>([]);
+  const [selectedProdIds, setSelectedProdIds] = useState<string[]>([]);
+  const [selectedMatIds, setSelectedMatIds] = useState<string[]>([]);
+  const [printLabels, setPrintLabels] = useState<Array<{ title: string; subtitle: string; code: string; isEan13: boolean }>>([]);
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState("");
+
+  const loadAll = useCallback(async () => {
+    setError("");
+    try {
+      const me = await apiJson<{ user: User | null }>("/api/auth/me");
+      setUser(me.user);
+      if (!me.user) return;
+
+      const [posData, matData, prodMovData, loyData, dashData, salesData, regData] = await Promise.all([
+        apiJson<{ products: Product[] }>("/api/pos/catalog"),
+        apiJson<{ materials: RawMaterial[]; movements: MaterialMovement[] }>("/api/raw-materials"),
+        apiJson<{ movements: ProductMovement[] }>("/api/products/movements"),
+        apiJson<{ customers: Customer[]; tiers: WholesaleTier[] }>("/api/loyalty/customers"),
+        apiJson<DashboardSummary>("/api/dashboard/summary"),
+        apiJson<{ sales: SaleRecord[] }>("/api/pos/sales"),
+        apiJson<{ current: RegisterSummaryCurrent | null; history: RegisterHistoryRow[] }>("/api/pos/register/summary"),
+      ]);
+
+      setProducts(posData.products);
+      setMaterials(matData.materials);
+      setMaterialMovements(matData.movements ?? []);
+      setProductMovements(prodMovData.movements ?? []);
+      setSales(salesData.sales ?? []);
+      setCustomers(loyData.customers);
+      setTiers(loyData.tiers);
+      setSummary(dashData);
+      setRegisterSummary(regData);
+
+      if (["ADMIN", "MANAGER", "WAREHOUSE"].includes(me.user.role)) {
+        const bcData = await apiJson<{ products: Product[]; assigned: Product[] }>("/api/admin/barcodes");
+        setPendingProductBarcodes(bcData.products);
+        setAssignedProductBarcodes(bcData.assigned);
+      }
+      if (["ADMIN", "MANAGER", "AUDITOR"].includes(me.user.role)) {
+        const ordData = await apiJson<{ orders: WebOrderRecord[] }>("/api/admin/orders");
+        setOrders(ordData.orders ?? []);
+      }
+      if (["ADMIN", "AUDITOR"].includes(me.user.role)) {
+        const secData = await apiJson<{ securityEvents: SecurityEventRecord[] }>("/api/security/events");
+        setSecurityEvents(secData.securityEvents ?? []);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron cargar los datos.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (user && tab === "pos") {
+      const id = window.requestAnimationFrame(() => scannerRef.current?.focus());
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [user, tab, cart]);
+
+  async function handleLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    const fd = new FormData(e.currentTarget);
+    try {
+      const res = await apiJson<{ user: User }>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }),
+      });
+      setUser(res.user);
+      setNotice(`Bienvenido, ${res.user.name}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Correo o contraseña incorrectos.");
+    }
+  }
+
+  async function handleLogout() {
+    await apiJson("/api/auth/logout", { method: "POST", body: "{}" });
+    setUser(null);
+    setCart([]);
+    setActiveCard(null);
+  }
+
+  function addDirectEssenceToCart(selection: DirectEssenceSelection) {
+    setError("");
+    const key = `ESS|${selection.essence.id}|${selection.container?.id ?? "NONE"}|${selection.volumeMl}|${selection.essenceGrams}|${selection.perfumolGrams}`;
+    const existingQty = cart.find((c) => c.key === key)?.quantity ?? 0;
+    const nextQty = existingQty + 1;
+
+    if (selection.essence.stockOnHand < selection.essenceGrams * nextQty) {
+      setError(`No hay suficiente ${selection.essence.name} para agregar otra unidad.`);
+      return;
+    }
+    if (selection.container && selection.container.stockOnHand < nextQty) {
+      setError(`No hay suficientes envases (${selection.container.name}).`);
+      return;
+    }
+
+    setCart((prev) => {
+      const existing = prev.find((i) => i.key === key);
+      if (existing) {
+        return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + 1 } : i));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          kind: "ESSENCE",
+          essence: selection.essence,
+          container: selection.container,
+          essenceGrams: selection.essenceGrams,
+          perfumolGrams: selection.perfumolGrams,
+          unitPriceCents: selection.unitPriceCents,
+          label: selection.label,
+          serviceMode: selection.container ? "WITH_CONTAINER" : selection.pureEssenceOnly ? "PURE_ESSENCE" : "REFILL",
+          volumeMl: selection.volumeMl,
+          quantity: 1,
+        },
+      ];
+    });
+    setNotice(`${selection.label} agregado al ticket.`);
+    window.requestAnimationFrame(() => scannerRef.current?.focus());
+  }
+
+  function addToCart(product: Product, mode: "WITH_CONTAINER" | "REFILL", volumeMl?: number) {
+    setError("");
+    const ml = volumeMl ?? product.formulas?.[0]?.baseVolumeMl ?? product.volumeMl ?? 100;
+    const available = getAvailableUnits(product, mode, ml, materials);
+    const key = `${product.id}|${mode}|${ml}`;
+
+    const alreadyInCart = cart
+      .filter((i) => i.kind === "PRODUCT" && i.product?.id === product.id && (!product.formulas?.[0] || i.key === key))
+      .reduce((sum, i) => sum + i.quantity, 0);
+
+    if (available <= 0 || alreadyInCart >= available) {
+      setError(`Sin existencia suficiente de "${product.name}". Disponible: ${available}.`);
+      window.requestAnimationFrame(() => scannerRef.current?.focus());
+      return;
+    }
+
+    setCart((prev) => {
+      const existing = prev.find((i) => i.key === key);
+      if (existing) {
+        return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + 1 } : i));
+      }
+      return [...prev, { key, kind: "PRODUCT", product, label: product.name, serviceMode: mode, volumeMl: ml, quantity: 1 }];
+    });
+    setNotice(`${product.name} (${mode === "REFILL" ? "Rellenado" : "Con envase"} · ${ml} ml) agregado.`);
+    window.requestAnimationFrame(() => scannerRef.current?.focus());
+  }
+
+  function updateCartQuantity(item: CartItem, nextQty: number) {
+    setError("");
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((c) => c.key !== item.key));
+      return;
+    }
+    if (item.kind === "ESSENCE" && item.essence) {
+      const needEss = (item.essenceGrams ?? 0) * nextQty;
+      if (item.essence.stockOnHand < needEss) {
+        setError(`Solo hay ${item.essence.stockOnHand} g de ${item.essence.name}.`);
+        return;
+      }
+      if (item.container && item.container.stockOnHand < nextQty) {
+        setError(`Solo hay ${item.container.stockOnHand} envase(s) de ${item.container.name}.`);
+        return;
+      }
+    } else if (item.product) {
+      const available = getAvailableUnits(item.product, item.serviceMode === "REFILL" ? "REFILL" : "WITH_CONTAINER", item.volumeMl, materials);
+      if (nextQty > available) {
+        setError(`Solo hay existencia para ${available} unidad(es) de "${item.product.name}".`);
+        return;
+      }
+    }
+    setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, quantity: nextQty } : c)));
+  }
+
+  async function handleScanSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const code = scannerValue.trim();
+    setScannerValue("");
+    setError("");
+    if (!code) {
+      scannerRef.current?.focus();
+      return;
+    }
+    try {
+      const res = await apiJson<{
+        matchType: "PRODUCT" | "ESSENCE" | "LOYALTY_CARD";
+        product?: Product;
+        linkedProduct?: Product;
+        card?: ScannedCard;
+      }>(`/api/pos/scan/${encodeURIComponent(code)}`);
+
+      if (res.matchType === "PRODUCT" && res.product) {
+        addToCart(res.product, "WITH_CONTAINER");
+      } else if (res.matchType === "ESSENCE" && res.linkedProduct) {
+        addToCart(res.linkedProduct, "REFILL");
+      } else if (res.matchType === "LOYALTY_CARD" && res.card) {
+        setActiveCard(res.card);
+        setApplyWholesale(res.card.cardType === "WHOLESALE");
+        setPointsToRedeem(0);
+        setNotice(`Cliente identificado: ${res.card.customer.fullName}`);
+      } else {
+        setError(`El código ${code} no tiene un perfume asignado todavía.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `No se encontró ningún producto con el código ${code}.`);
+    } finally {
+      window.requestAnimationFrame(() => scannerRef.current?.focus());
+    }
+  }
+
+  const cartSummary = useMemo(() => {
+    let subtotal = 0;
+    let totalEssenceG = 0;
+    let totalPerfumolG = 0;
+
+    for (const item of cart) {
+      if (item.kind === "ESSENCE") {
+        subtotal += (item.unitPriceCents ?? 0) * item.quantity;
+        totalEssenceG += (item.essenceGrams ?? 0) * item.quantity;
+        totalPerfumolG += (item.perfumolGrams ?? 0) * item.quantity;
+      } else if (item.product) {
+        const formula = item.product.formulas?.[0];
+        const baseMl = formula?.baseVolumeMl ?? item.product.volumeMl ?? 100;
+        const scale = item.volumeMl / baseMl;
+        const basePrice =
+          item.serviceMode === "REFILL" && item.product.refillPriceCents != null
+            ? item.product.refillPriceCents
+            : item.product.priceCents;
+        subtotal += Math.round(basePrice * scale) * item.quantity;
+        if (formula) {
+          totalEssenceG += formula.essenceGrams * scale * item.quantity;
+          totalPerfumolG += formula.perfumolGrams * scale * item.quantity;
+        }
+      }
+    }
+
+    let discount = 0;
+    const availBenefit = activeCard?.customer.wholesaleBenefits?.[0];
+    if (activeCard?.cardType === "WHOLESALE" && applyWholesale && availBenefit) {
+      discount = Math.round(subtotal * (availBenefit.discountPercent / 100));
+    } else if (activeCard?.cardType === "RETAIL" && pointsToRedeem > 0) {
+      discount = Math.min(subtotal, pointsToRedeem * 100);
+    }
+
+    return {
+      subtotal,
+      discount,
+      total: Math.max(0, subtotal - discount),
+      totalEssenceG: Number(totalEssenceG.toFixed(2)),
+      totalPerfumolG: Number(totalPerfumolG.toFixed(2)),
+      availBenefit,
+    };
+  }, [cart, activeCard, applyWholesale, pointsToRedeem]);
+
+  async function completeSale() {
+    setError("");
+    setNotice("");
+    try {
+      const res = await apiJson<{
+        sale: { receiptNumber: number; totalCents: number; pointsEarned: number };
+        unlockedWholesaleBenefit?: { tier: string; discountPercent: number } | null;
+      }>("/api/pos/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: crypto.randomUUID(),
+          lines: cart.map((i) =>
+            i.kind === "ESSENCE"
+              ? {
+                productId: null,
+                quantity: i.quantity,
+                serviceMode: i.serviceMode,
+                customVolumeMl: i.volumeMl,
+                essenceMaterialId: i.essence?.id,
+                essenceGrams: i.essenceGrams,
+                perfumolGrams: i.perfumolGrams,
+                containerMaterialId: i.container?.id ?? null,
+                unitPriceCents: i.unitPriceCents,
+                itemLabel: i.label,
+              }
+              : {
+                productId: i.product?.id,
+                quantity: i.quantity,
+                serviceMode: i.serviceMode,
+                customVolumeMl: i.volumeMl,
+              },
+          ),
+          loyaltyQrToken: activeCard?.qrToken ?? null,
+          pointsToRedeem,
+          applyWholesaleBenefit: applyWholesale,
+        }),
+      });
+
+      const extra = res.unlockedWholesaleBenefit
+        ? ` ¡El cliente alcanzó nivel ${res.unlockedWholesaleBenefit.tier} y ganó ${res.unlockedWholesaleBenefit.discountPercent}% de descuento para su siguiente compra!`
+        : res.sale.pointsEarned > 0
+          ? ` (+${res.sale.pointsEarned} puntos acumulados)`
+          : "";
+
+      setNotice(`Venta #${res.sale.receiptNumber} cobrada por ${formatMxn(res.sale.totalCents)}.${extra}`);
+      setCart([]);
+      setActiveCard(null);
+      setPointsToRedeem(0);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo completar la venta.");
+    }
+  }
+
+  async function saveMaterialQuantity(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!editingMaterial) return;
+    try {
+      const res = await apiJson<{ stockOnHand: number; changedBy: string }>(
+        `/api/raw-materials/${editingMaterial.id}/set-stock`,
+        {
+          method: "POST",
+          body: JSON.stringify({ newStock: Number(newMaterialQty), note: materialReason }),
+        },
+      );
+      setEditingMaterial(null);
+      setMaterialReason("");
+      setNotice(`Cantidad de ${editingMaterial.name} actualizada a ${res.stockOnHand} (registrado por ${res.changedBy}).`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo actualizar la cantidad.");
+    }
+  }
+
+  async function assignProductBarcodes(ids: string[]) {
+    if (!ids.length) return;
+    setError("");
+    try {
+      const res = await apiJson<{ products: Product[] }>("/api/admin/barcodes", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      setPrintLabels(
+        res.products.map((p) => ({
+          title: p.name,
+          subtitle: `${p.brand} · ${p.presentation}`,
+          code: p.barcode ?? "",
+          isEan13: true,
+        })),
+      );
+      setSelectedProdIds([]);
+      setNotice(`Se asignaron ${res.products.length} código(s) de barras.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron asignar los códigos.");
+    }
+  }
+
+  async function assignMaterialBarcodes(ids: string[]) {
+    if (!ids.length) return;
+    setError("");
+    try {
+      const res = await apiJson<{ materials: RawMaterial[] }>("/api/raw-materials/barcodes", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      setPrintLabels(
+        res.materials.map((m) => ({
+          title: m.name,
+          subtitle: `${materialTypeLabel(m.materialType)}`,
+          code: m.barcode ?? m.internalCode,
+          isEan13: false,
+        })),
+      );
+      setSelectedMatIds([]);
+      setNotice(`Se asignaron ${res.materials.length} código(s) a esencias e insumos.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron asignar los códigos.");
+    }
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const publicQrParam = urlParams.get("card");
+  if (publicQrParam) {
+    return <PublicQrCardView qrToken={publicQrParam} />;
+  }
+  if (urlParams.get("tienda") === "1") {
+    return <LuxuryStoreHero standalone />;
+  }
+
+  if (loading) return <div className="login-wrapper"><p>Cargando sistema de perfumería…</p></div>;
+
+  if (!user) {
+    return (
+      <div className="login-wrapper">
+        <div className="card login-card">
+          <p className="eyebrow">ATELIER PERFUMERÍA</p>
+          <h1>Iniciar sesión</h1>
+          <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
+            Ingresa con tu correo y contraseña de empleado.
+          </p>
+          {error && <div className="alert alert-error">{error}</div>}
+          <form className="form-grid" onSubmit={handleLogin}>
+            <label>Correo electrónico<input name="email" type="email" required autoComplete="username" /></label>
+            <label>Contraseña<input name="password" type="password" required autoComplete="current-password" /></label>
+            <button className="btn btn-primary" type="submit">Entrar</button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const hasOpenRegister = Boolean(registerSummary.current);
+  const canEditStock = ["ADMIN", "MANAGER", "WAREHOUSE", "FORMULATOR"].includes(user.role);
+
+  const visibleProducts = products.filter((p) => {
+    const q = manualSearch.trim().toLowerCase();
+    const matchesSearch = !q || [p.name, p.brand, p.fragrance, p.sku, p.barcode ?? ""].some((v) => v.toLowerCase().includes(q));
+    if (!matchesSearch) return false;
+    if (!onlyInStock) return true;
+    const defaultMl = p.formulas?.[0]?.baseVolumeMl ?? p.volumeMl ?? 100;
+    const availBottle = getAvailableUnits(p, "WITH_CONTAINER", defaultMl, materials);
+    const availRefill = p.allowsRefill ? getAvailableUnits(p, "REFILL", defaultMl, materials) : 0;
+    return availBottle > 0 || availRefill > 0;
+  });
+
+  const pendingMaterials = materials.filter((m) => !m.barcode);
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">A</span>
+          <span>ATELIER</span>
+        </div>
+        <nav className="nav-list">
+          <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
+          {([
+            ["pos", "Caja y Ventas"],
+            ["cashcut", "Corte y Arqueo"],
+            ["loyalty", "Clientes y Lealtad"],
+          ] as Array<[Tab, string]>).map(([id, label]) => (
+            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+              <span>{label}</span>
+            </button>
+          ))}
+
+          {user.role !== "CASHIER" && (
+            <>
+              <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "12px 12px 2px" }}>INVENTARIO Y FÓRMULAS</small>
+              {([
+                ["products", "Productos y Precios"],
+                ["materials", "Inventario y Recetas"],
+                ["barcodes", "Códigos de barras"],
+              ] as Array<[Tab, string]>).map(([id, label]) => (
+                <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </>
+          )}
+
+          <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "12px 12px 2px" }}>TIENDA Y DIRECCIÓN</small>
+          {([
+            ...(user.role !== "CASHIER" ? ([["dashboard", "Panel de Dirección"]] as Array<[Tab, string]>) : []),
+            ["store", "Tienda en línea"],
+          ] as Array<[Tab, string]>).map(([id, label]) => (
+            <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <strong>{user.name}</strong>
+          <span style={{ color: "#b59148" }}>{roleLabel(user.role)}</span>
+          <button className="btn" onClick={() => setShowHelp((v) => !v)}>Ayuda rápida</button>
+          <button className="btn" onClick={handleLogout}>Salir</button>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">ATELIER PERFUMERÍA</p>
+            <h1>
+              {tab === "pos" && "Caja y Ventas"}
+              {tab === "cashcut" && "Corte de caja y Arqueo"}
+              {tab === "products" && "Productos y Precios"}
+              {tab === "materials" && "Inventario de Esencias, Perfumes y Recetas"}
+              {tab === "barcodes" && "Códigos de barras y Etiquetas"}
+              {tab === "loyalty" && "Tarjetas de Lealtad y Mayoristas"}
+              {tab === "store" && "Tienda en línea"}
+              {tab === "dashboard" && "Panel de Dirección y Personal"}
+            </h1>
+          </div>
+          <button
+            className={`pill ${hasOpenRegister ? "pill-refill" : ""}`}
+            style={{ cursor: "pointer" }}
+            onClick={() => setTab("cashcut")}
+          >
+            {hasOpenRegister ? `Caja abierta · ${registerSummary.current?.openedByName}` : "Caja cerrada · Abrir turno"}
+          </button>
+        </header>
+
+        {error && <div className="alert alert-error" role="alert">{error}</div>}
+        {notice && <div className="alert alert-success" role="status">{notice}</div>}
+
+        {showHelp && (
+          <div className="card" style={{ marginBottom: 18, borderColor: "var(--gold)", background: "var(--surface-alt)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3>Guía rápida de uso</h3>
+              <button className="btn" onClick={() => setShowHelp(false)}>Cerrar</button>
+            </div>
+            <ol style={{ margin: "10px 0 0", paddingLeft: 20, fontSize: "0.9rem", lineHeight: 1.6 }}>
+              <li><strong>Abrir caja:</strong> entra a <em>Corte y Arqueo</em> e ingresa tu efectivo inicial antes de cobrar.</li>
+              <li><strong>Vender:</strong> en <em>Caja y Ventas</em> escanea un código o elige fragancia + tamaño + envase (o rellenado), selecciona método de pago y da clic en <em>Cobrar</em>.</li>
+              <li><strong>Inventario y etiquetas:</strong> en <em>Inventario y Recetas</em> puedes editar cantidades (siempre guarda quién lo hizo) y en <em>Códigos de barras</em> imprimir etiquetas.</li>
+              <li><strong>Cierre y reportes:</strong> al final del turno haz el arqueo de billetes/monedas en <em>Corte y Arqueo</em> y descarga tus reportes a Excel o respaldo desde <em>Panel de Dirección</em>.</li>
+            </ol>
+          </div>
+        )}
+
+        {/* ==================== CAJA Y VENTAS ==================== */}
+        {tab === "pos" && (
+          <>
+            <section className="pos-grid">
+              <div className="card">
+                <div className="scanner-bar">
+                  <form className="scanner-input-wrap" onSubmit={handleScanSubmit}>
+                    <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
+                      LECTOR DE CÓDIGO DE BARRAS O TARJETA
+                    </label>
+                    <input
+                      ref={scannerRef}
+                      value={scannerValue}
+                      onChange={(e) => setScannerValue(e.target.value)}
+                      placeholder="Escanea el código del perfume, esencia o tarjeta…"
+                      autoComplete="off"
+                    />
+                  </form>
+                  <div className="search-input-wrap">
+                    <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
+                      BUSCAR PERFUME
+                    </label>
+                    <input
+                      value={manualSearch}
+                      onChange={(e) => setManualSearch(e.target.value)}
+                      placeholder="Nombre, marca o aroma…"
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className={`btn ${posView === "essence" ? "btn-primary" : ""}`}
+                      onClick={() => setPosView("essence")}
+                    >
+                      Preparar por esencia y envase
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${posView === "ready" ? "btn-primary" : ""}`}
+                      onClick={() => setPosView("ready")}
+                    >
+                      Perfumes ya listos ({visibleProducts.length})
+                    </button>
+                  </div>
+                  {posView === "ready" && (
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.84rem", cursor: "pointer" }}>
+                      <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
+                      Mostrar solo con existencia
+                    </label>
+                  )}
+                </div>
+
+                {posView === "essence" ? (
+                  <EssenceBuilderPos
+                    materials={materials}
+                    searchQuery={manualSearch}
+                    onAddSelection={addDirectEssenceToCart}
+                  />
+                ) : visibleProducts.length === 0 ? (
+                  <p style={{ color: "var(--ink-muted)" }}>No hay perfumes con existencia disponible para esta búsqueda.</p>
+                ) : (
+                  <div className="catalog-cards">
+                    {visibleProducts.map((product) => {
+                      const formula = product.formulas?.[0];
+                      const defaultMl = formula?.baseVolumeMl ?? product.volumeMl ?? 100;
+                      const availBottle = getAvailableUnits(product, "WITH_CONTAINER", defaultMl, materials);
+                      const availRefill = product.allowsRefill ? getAvailableUnits(product, "REFILL", defaultMl, materials) : 0;
+
+                      return (
+                        <article className="perfume-card" key={product.id}>
+                          <div className="perfume-monogram">
+                            <strong style={{ fontSize: "1.3rem" }}>{product.brand.slice(0, 1)}</strong>
+                            <span>{product.presentation}</span>
+                          </div>
+                          <div>
+                            <small style={{ color: "var(--ink-muted)" }}>{product.brand} · {product.fragrance}</small>
+                            <h3 style={{ fontSize: "1rem", marginTop: 2 }}>{product.name}</h3>
+                            <div style={{ marginTop: 6 }}>
+                              {availBottle > 0 ? (
+                                <span className="pill pill-refill">{availBottle} disponible(s)</span>
+                              ) : (
+                                <span className="pill" style={{ background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
+                                  Agotado
+                                </span>
+                              )}
+                            </div>
+                            {formula && (
+                              <small style={{ color: "var(--gold-dark)", display: "block", marginTop: 6 }}>
+                                Preparado al momento ({formula.baseVolumeMl} ml)
+                              </small>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                            <strong>{formatMxn(product.priceCents)}</strong>
+                            {product.allowsRefill && (
+                              <small style={{ color: "var(--success)" }}>
+                                Rellenado: {formatMxn(product.refillPriceCents ?? product.priceCents)}
+                              </small>
+                            )}
+                          </div>
+                          <div className="perfume-actions">
+                            <button
+                              className="btn btn-primary"
+                              disabled={availBottle <= 0}
+                              onClick={() => addToCart(product, "WITH_CONTAINER")}
+                            >
+                              {availBottle > 0 ? "+ Con envase" : "Sin stock"}
+                            </button>
+                            {product.allowsRefill && (
+                              <button
+                                className="btn btn-gold"
+                                disabled={availRefill <= 0}
+                                onClick={() => addToCart(product, "REFILL")}
+                              >
+                                {availRefill > 0 ? "+ Rellenar" : "Sin stock"}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <aside className="card cart-panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h2>Ticket actual</h2>
+                  <span className="pill">{cart.reduce((s, i) => s + i.quantity, 0)} art.</span>
+                </div>
+
+                {activeCard && (
+                  <div style={{ padding: 10, borderRadius: 8, background: "#f8f0dc", border: "1px solid #e4cfa0", fontSize: "0.85rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <strong>{activeCard.customer.fullName}</strong>
+                      <button className="btn" style={{ padding: "2px 6px" }} onClick={() => setActiveCard(null)}>Quitar</button>
+                    </div>
+                    {activeCard.cardType === "RETAIL" ? (
+                      <div style={{ marginTop: 6 }}>
+                        <span>Puntos disponibles: <strong>{activeCard.customer.pointsBalance} pts</strong></span>
+                        <label style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
+                          Usar puntos:
+                          <input
+                            type="number"
+                            min={0}
+                            max={activeCard.customer.pointsBalance}
+                            value={pointsToRedeem}
+                            onChange={(e) => setPointsToRedeem(Number(e.target.value))}
+                            style={{ width: 70, padding: 4 }}
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 6 }}>
+                        <span>Compras acumuladas: <strong>{formatMxn(activeCard.customer.lifetimeSpendCents)}</strong></span>
+                        {cartSummary.availBenefit ? (
+                          <label style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
+                            <input type="checkbox" checked={applyWholesale} onChange={(e) => setApplyWholesale(e.target.checked)} />
+                            Aplicar {cartSummary.availBenefit.discountPercent}% ({cartSummary.availBenefit.tier?.name})
+                          </label>
+                        ) : (
+                          <small style={{ display: "block" }}>Sin descuento disponible para esta compra.</small>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {cart.length === 0 ? (
+                  <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
+                    Escanea un código o elige un perfume disponible para comenzar la venta.
+                  </p>
+                ) : (
+                  <div>
+                    {cart.map((item) => (
+                      <div className="cart-line" key={item.key}>
+                        <div className="cart-line-top">
+                          <strong>{item.label}</strong>
+                          <div className="qty-stepper">
+                            <button type="button" onClick={() => updateCartQuantity(item, item.quantity - 1)}>−</button>
+                            <strong>{item.quantity}</strong>
+                            <button type="button" onClick={() => updateCartQuantity(item, item.quantity + 1)}>+</button>
+                          </div>
+                        </div>
+                        <div className="cart-line-meta">
+                          <span className={`pill ${item.serviceMode !== "WITH_CONTAINER" ? "pill-refill" : ""}`}>
+                            {item.serviceMode === "PURE_ESSENCE"
+                              ? "Pura esencia (sin envase)"
+                              : item.serviceMode === "REFILL"
+                                ? "Sin envase (rellenado)"
+                                : "Con envase"}
+                          </span>
+                          {item.kind === "PRODUCT" ? (
+                            <select
+                              value={item.volumeMl}
+                              onChange={(e) => {
+                                const nextMl = Number(e.target.value);
+                                setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
+                              }}
+                              style={{ padding: "2px 6px", borderRadius: 6 }}
+                            >
+                              {[15, 30, 50, 100, 120].map((ml) => (
+                                <option key={ml} value={ml}>{ml} ml</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <small>{item.volumeMl} ml</small>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="totals-box">
+                  <div className="totals-row"><span>Subtotal</span><strong>{formatMxn(cartSummary.subtotal)}</strong></div>
+                  {cartSummary.discount > 0 && (
+                    <div className="totals-row" style={{ color: "var(--success)" }}>
+                      <span>Descuento</span><strong>−{formatMxn(cartSummary.discount)}</strong>
+                    </div>
+                  )}
+                  <div className="totals-row grand"><span>Total a cobrar</span><strong>{formatMxn(cartSummary.total)}</strong></div>
+                </div>
+
+                {!hasOpenRegister ? (
+                  <button className="btn btn-primary" onClick={() => setTab("cashcut")}>
+                    Abrir caja para poder cobrar
+                  </button>
+                ) : (
+                  <button className="btn btn-primary" disabled={cart.length === 0} onClick={completeSale}>
+                    Cobrar en efectivo
+                  </button>
+                )}
+              </aside>
+            </section>
+
+            <ReturnsPanel
+              sales={sales}
+              hasOpenRegister={hasOpenRegister}
+              onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+              onError={setError}
+            />
+          </>
+        )}
+
+        {/* ==================== CORTE Y ARQUEO ==================== */}
+        {tab === "cashcut" && (
+          <CashCutPanel
+            current={registerSummary.current}
+            history={registerSummary.history}
+            onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+            onError={setError}
+          />
+        )}
+
+        {/* ==================== PRODUCTOS Y PRECIOS ==================== */}
+        {tab === "products" && (
+          <ProductsManagerPanel
+            products={products}
+            canEdit={["ADMIN", "MANAGER"].includes(user.role)}
+            onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+            onError={setError}
+          />
+        )}
+
+        {/* ==================== INVENTARIO Y RECETAS ==================== */}
+        {tab === "materials" && (
+          <>
+            <section className="two-col">
+              <div className="card">
+                <h2>Esencias, Perfumol y Envases</h2>
+                <p style={{ color: "var(--ink-muted)", fontSize: "0.86rem" }}>
+                  Puedes editar cualquier cantidad directamente; el sistema siempre guarda quién hizo el cambio y el motivo.
+                </p>
+
+                {editingMaterial && (
+                  <form
+                    onSubmit={saveMaterialQuantity}
+                    style={{ margin: "12px 0", padding: 14, borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--gold)", display: "grid", gap: 10 }}
+                  >
+                    <strong>Editando cantidad de: {editingMaterial.name}</strong>
+                    <div style={{ display: "grid", gridTemplateColumns: "150px 1fr auto auto", gap: 8, alignItems: "end" }}>
+                      <label style={{ fontSize: "0.82rem" }}>
+                        Nueva cantidad ({editingMaterial.unitOfMeasure === "GRAM" ? "g" : "pz"})
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          required
+                          value={newMaterialQty}
+                          onChange={(e) => setNewMaterialQty(e.target.value)}
+                          style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }}
+                        />
+                      </label>
+                      <label style={{ fontSize: "0.82rem" }}>
+                        Motivo (obligatorio)
+                        <input
+                          required
+                          minLength={3}
+                          value={materialReason}
+                          onChange={(e) => setMaterialReason(e.target.value)}
+                          placeholder="Ej. Pesaje físico en báscula, compra recibida…"
+                          style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }}
+                        />
+                      </label>
+                      <button className="btn btn-primary" type="submit">Guardar</button>
+                      <button className="btn" type="button" onClick={() => setEditingMaterial(null)}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+
+                <table className="table">
+                  <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th>Disponible</th>{canEditStock && <th>Acción</th>}</tr></thead>
+                  <tbody>
+                    {materials.map((m) => (
+                      <tr key={m.id}>
+                        <td><code>{m.barcode ?? m.internalCode}</code></td>
+                        <td><strong>{m.name}</strong></td>
+                        <td>{materialTypeLabel(m.materialType)}</td>
+                        <td style={{ color: m.stockOnHand <= m.minStock ? "var(--danger)" : "inherit", fontWeight: 700 }}>
+                          {m.stockOnHand} {m.unitOfMeasure === "GRAM" ? "g" : "pz"}
+                        </td>
+                        {canEditStock && (
+                          <td>
+                            <button
+                              className="btn"
+                              onClick={() => {
+                                setEditingMaterial(m);
+                                setNewMaterialQty(String(m.stockOnHand));
+                                setMaterialReason("");
+                              }}
+                            >
+                              Editar cantidad
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ display: "grid", gap: 18 }}>
+                <div className="card">
+                  <h3>Agregar esencia, perfumol o envase</h3>
+                  <form
+                    className="form-grid"
+                    style={{ marginTop: 10 }}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const fd = new FormData(form);
+                      await apiJson("/api/raw-materials", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          name: fd.get("name"),
+                          materialType: fd.get("materialType"),
+                          unitOfMeasure: fd.get("unitOfMeasure"),
+                          densityGPerMl: 0.9,
+                          costPerUnitCents: Math.round(Number(fd.get("cost") || 0) * 100),
+                          minStock: Number(fd.get("minStock") || 0),
+                          supplierName: fd.get("supplier") || "",
+                        }),
+                      });
+                      form.reset();
+                      setNotice("Insumo agregado correctamente.");
+                      await loadAll();
+                    }}
+                  >
+                    <label>Nombre<input name="name" required placeholder="Ej. Esencia One Million / Envase 50 ml" /></label>
+                    <label>
+                      Categoría
+                      <select name="materialType" defaultValue="ESSENCE">
+                        <option value="ESSENCE">Esencia</option>
+                        <option value="PERFUMOL">Perfumol</option>
+                        <option value="ALCOHOL">Alcohol / Fijador</option>
+                        <option value="CONTAINER">Envase</option>
+                        <option value="ATOMIZER">Atomizador</option>
+                        <option value="CAP">Tapa</option>
+                      </select>
+                    </label>
+                    <label>
+                      Se mide en
+                      <select name="unitOfMeasure" defaultValue="GRAM">
+                        <option value="GRAM">Gramos (g)</option>
+                        <option value="PIECE">Piezas (pz)</option>
+                      </select>
+                    </label>
+                    <label>Costo por gramo o pieza ($)<input name="cost" type="number" step="0.01" defaultValue="0" /></label>
+                    <label>Avisar cuando quede menos de<input name="minStock" type="number" step="0.1" defaultValue="100" /></label>
+                    <label>Proveedor<input name="supplier" /></label>
+                    <button className="btn btn-primary" type="submit">Guardar insumo</button>
+                  </form>
+                </div>
+
+                <div className="card">
+                  <h3>Receta del perfume (gramos de esencia y perfumol)</h3>
+                  <form
+                    className="form-grid"
+                    style={{ marginTop: 10 }}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const fd = new FormData(form);
+                      await apiJson("/api/formulas", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          productId: fd.get("productId"),
+                          baseVolumeMl: Number(fd.get("baseVolumeMl")),
+                          essenceMaterialId: fd.get("essenceMaterialId"),
+                          essenceGrams: Number(fd.get("essenceGrams")),
+                          perfumolMaterialId: fd.get("perfumolMaterialId"),
+                          perfumolGrams: Number(fd.get("perfumolGrams")),
+                          containerMaterialId: fd.get("containerMaterialId") || null,
+                          tolerancePercent: 2,
+                        }),
+                      });
+                      form.reset();
+                      setNotice("Receta guardada correctamente.");
+                      await loadAll();
+                    }}
+                  >
+                    <label>
+                      Perfume
+                      <select name="productId" required>
+                        <option value="">Elige el perfume</option>
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.presentation})</option>)}
+                      </select>
+                    </label>
+                    <label>Tamaño base (ml)<input name="baseVolumeMl" type="number" defaultValue="100" required /></label>
+                    <label>
+                      Esencia que lleva
+                      <select name="essenceMaterialId" required>
+                        <option value="">Elige la esencia</option>
+                        {materials.filter((m) => m.materialType === "ESSENCE").map((m) => (
+                          <option key={m.id} value={m.id}>{m.name} ({m.stockOnHand} g)</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Gramos de esencia<input name="essenceGrams" type="number" step="0.1" defaultValue="30" required /></label>
+                    <label>
+                      Perfumol que lleva
+                      <select name="perfumolMaterialId" required>
+                        <option value="">Elige el perfumol</option>
+                        {materials.filter((m) => m.materialType === "PERFUMOL").map((m) => (
+                          <option key={m.id} value={m.id}>{m.name} ({m.stockOnHand} g)</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Gramos de perfumol<input name="perfumolGrams" type="number" step="0.1" defaultValue="70" required /></label>
+                    <label>
+                      Envase (no se descuenta en rellenado)
+                      <select name="containerMaterialId">
+                        <option value="">Sin envase asignado</option>
+                        {materials.filter((m) => m.materialType === "CONTAINER").map((m) => (
+                          <option key={m.id} value={m.id}>{m.name} ({m.stockOnHand} pz)</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button className="btn btn-gold" type="submit">Guardar receta</button>
+                  </form>
+                </div>
+              </div>
+            </section>
+
+            <ProductAndLotForms
+              products={products}
+              materials={materials}
+              movements={materialMovements}
+              productMovements={productMovements}
+              canEditStock={canEditStock}
+              onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+              onError={setError}
+            />
+          </>
+        )}
+
+        {/* ==================== CÓDIGOS DE BARRAS ==================== */}
+        {tab === "barcodes" && (
+          <section className="two-col">
+            <div className="card">
+              <h2>Perfumes sin código de barras</h2>
+              <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
+                Cada perfume recibe un código único que nunca se repite ni se puede cambiar después de asignarse.
+              </p>
+              <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                <button className="btn btn-primary" disabled={!selectedProdIds.length} onClick={() => assignProductBarcodes(selectedProdIds)}>
+                  Asignar a seleccionados ({selectedProdIds.length})
+                </button>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    setPrintLabels(
+                      assignedProductBarcodes.map((p) => ({
+                        title: p.name,
+                        subtitle: `${p.brand} · ${p.presentation}`,
+                        code: p.barcode ?? "",
+                        isEan13: true,
+                      })),
+                    )
+                  }
+                >
+                  Ver etiquetas ya asignadas ({assignedProductBarcodes.length})
+                </button>
+              </div>
+              <table className="table">
+                <thead><tr><th></th><th>Perfume</th><th>Clave</th><th>Acción</th></tr></thead>
+                <tbody>
+                  {pendingProductBarcodes.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedProdIds.includes(p.id)}
+                          onChange={() =>
+                            setSelectedProdIds((cur) => (cur.includes(p.id) ? cur.filter((x) => x !== p.id) : [...cur, p.id]))
+                          }
+                        />
+                      </td>
+                      <td><strong>{p.name}</strong><br /><small>{p.brand} · {p.presentation}</small></td>
+                      <td>{p.sku}</td>
+                      <td><button className="btn" onClick={() => assignProductBarcodes([p.id])}>Crear código</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="card">
+              <h2>Esencias e insumos sin código</h2>
+              <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
+                Identifica cada botella de esencia con su propia etiqueta para evitar confusiones al preparar.
+              </p>
+              <button
+                className="btn btn-gold"
+                style={{ marginBottom: 12 }}
+                disabled={!selectedMatIds.length}
+                onClick={() => assignMaterialBarcodes(selectedMatIds)}
+              >
+                Asignar códigos ({selectedMatIds.length})
+              </button>
+              <table className="table">
+                <thead><tr><th></th><th>Esencia / Insumo</th><th>Tipo</th><th>Acción</th></tr></thead>
+                <tbody>
+                  {pendingMaterials.map((m) => (
+                    <tr key={m.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedMatIds.includes(m.id)}
+                          onChange={() =>
+                            setSelectedMatIds((cur) => (cur.includes(m.id) ? cur.filter((x) => x !== m.id) : [...cur, m.id]))
+                          }
+                        />
+                      </td>
+                      <td><strong>{m.name}</strong></td>
+                      <td>{materialTypeLabel(m.materialType)}</td>
+                      <td><button className="btn" onClick={() => assignMaterialBarcodes([m.id])}>Crear código</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {printLabels.length > 0 && (
+                <div id="printable-labels" style={{ marginTop: 18 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <h3>Etiquetas listas para imprimir</h3>
+                    <button className="btn btn-primary" onClick={() => window.print()}>Imprimir etiquetas</button>
+                  </div>
+                  <div className="label-sheet">
+                    {printLabels.map((lbl, idx) => (
+                      <div className="barcode-label-card" key={`${lbl.code}-${idx}`}>
+                        <strong style={{ fontSize: "0.82rem" }}>{lbl.title}</strong>
+                        <div style={{ fontSize: "0.72rem", color: "var(--ink-muted)", marginBottom: 4 }}>{lbl.subtitle}</div>
+                        {lbl.isEan13 ? <Ean13Svg value={lbl.code} /> : <Code128LikeSvg value={lbl.code} />}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== CLIENTES Y LEALTAD ==================== */}
+        {tab === "loyalty" && (
+          <section className="two-col">
+            <div className="card">
+              <h2>Clientes registrados y Tarjetas QR</h2>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "10px 0 16px" }}>
+                {tiers.map((t) => (
+                  <span className="pill pill-gold" key={t.id}>
+                    {t.name}: {t.discountPercent}% al juntar {formatMxn(t.minLifetimeSpendCents)}
+                  </span>
+                ))}
+              </div>
+              <table className="table">
+                <thead><tr><th>Cliente</th><th>Tipo</th><th>Puntos / Acumulado</th><th>Tarjeta digital</th></tr></thead>
+                <tbody>
+                  {customers.map((c) => (
+                    <tr key={c.id}>
+                      <td><strong>{c.fullName}</strong><br /><small>{c.phone}</small></td>
+                      <td><span className={`pill ${c.customerType === "WHOLESALE" ? "pill-gold" : ""}`}>{c.customerType === "WHOLESALE" ? "Mayorista" : "Cliente frecuente"}</span></td>
+                      <td>
+                        {c.customerType === "RETAIL"
+                          ? <strong>{c.pointsBalance} pts</strong>
+                          : <><strong>{formatMxn(c.lifetimeSpendCents)}</strong><br /><small>{c.wholesaleBenefits?.length ? `${c.wholesaleBenefits[0].discountPercent}% listo para próxima compra` : "Acumulando"}</small></>}
+                      </td>
+                      <td>
+                        {c.loyaltyCard && (
+                          <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
+                            <QrTokenBadge token={c.loyaltyCard.qrToken} />
+                            <div style={{ display: "flex", gap: 4 }}>
+                              <a
+                                className="btn-whatsapp"
+                                style={{ padding: "4px 8px", fontSize: "0.75rem" }}
+                                href={`https://wa.me/${c.phone.length === 10 ? `52${c.phone}` : c.phone}?text=${encodeURIComponent(`Hola ${c.fullName}, aquí tienes tu tarjeta de lealtad de Atelier Perfumería: ${window.location.origin}/?card=${c.loyaltyCard.qrToken}`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Enviar por WhatsApp
+                              </a>
+                              {["ADMIN", "MANAGER"].includes(user.role) && (
+                                <button
+                                  className="btn"
+                                  style={{ padding: "4px 8px", fontSize: "0.75rem" }}
+                                  onClick={async () => {
+                                    await apiJson(`/api/loyalty/cards/${c.loyaltyCard!.id}/block`, {
+                                      method: "POST",
+                                      body: JSON.stringify({ blocked: !c.loyaltyCard!.blocked, reason: "Cambio desde panel" }),
+                                    });
+                                    setNotice(c.loyaltyCard!.blocked ? "Tarjeta reactivada." : "Tarjeta bloqueada.");
+                                    await loadAll();
+                                  }}
+                                >
+                                  {c.loyaltyCard.blocked ? "Activar" : "Bloquear"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="card">
+              <h3>Registrar cliente nuevo y enviar tarjeta por WhatsApp</h3>
+              <form
+                className="form-grid"
+                style={{ marginTop: 12 }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const fd = new FormData(form);
+                  const res = await apiJson<{ whatsappUrl: string }>("/api/loyalty/customers", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      customerType: fd.get("customerType"),
+                      fullName: fd.get("fullName"),
+                      phone: fd.get("phone"),
+                      email: fd.get("email") || null,
+                      rfc: fd.get("rfc") || null,
+                      businessName: fd.get("businessName") || null,
+                    }),
+                  });
+                  form.reset();
+                  setLastWhatsappUrl(res.whatsappUrl);
+                  setNotice("Cliente y tarjeta digital creados.");
+                  await loadAll();
+                }}
+              >
+                <label>
+                  Tipo de tarjeta
+                  <select name="customerType" defaultValue="RETAIL">
+                    <option value="RETAIL">Cliente frecuente (acumula puntos)</option>
+                    <option value="WHOLESALE">Mayorista (sube de descuento al acumular compras)</option>
+                  </select>
+                </label>
+                <label>Nombre completo<input name="fullName" required /></label>
+                <label>WhatsApp (10 dígitos)<input name="phone" required placeholder="9621234567" /></label>
+                <label>Correo (opcional)<input name="email" type="email" /></label>
+                <label>RFC (opcional, para factura)<input name="rfc" /></label>
+                <label>Nombre del negocio (solo mayoristas)<input name="businessName" /></label>
+                <button className="btn btn-primary" type="submit">Crear tarjeta digital</button>
+              </form>
+              {lastWhatsappUrl && (
+                <div style={{ marginTop: 14 }}>
+                  <a className="btn-whatsapp" href={lastWhatsappUrl} target="_blank" rel="noreferrer">
+                    Enviar tarjeta por WhatsApp ↗
+                  </a>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* ==================== TIENDA EN LÍNEA ==================== */}
+        {tab === "store" && (
+          <>
+            <LuxuryStoreHero />
+            <div id="coleccion-fragancias">
+              <StoreCheckoutAndOrders
+                products={products}
+                orders={orders}
+                canManageOrders={["ADMIN", "MANAGER", "AUDITOR"].includes(user.role)}
+                onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+                onError={setError}
+              />
+            </div>
+          </>
+        )}
+
+        {/* ==================== PANEL DE DIRECCIÓN Y EQUIPO ==================== */}
+        {tab === "dashboard" && user.role !== "CASHIER" && (
+          <section>
+            <ExecutiveDashboardPanel isAdmin={user.role === "ADMIN"} onNavigate={(target) => setTab(target)} />
+            <SecurityStaffAndTiersPanel
+              isAdmin={user.role === "ADMIN"}
+              tiers={tiers}
+              securityEvents={securityEvents}
+              onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+              onError={setError}
+            />
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
