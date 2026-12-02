@@ -121,17 +121,25 @@ export function downloadLoyaltyCardPngAndOpenWhatsApp(customer: Customer) {
   ctx.textAlign = "center";
   ctx.fillText("ESCANEA EN CAJA", 765, 424);
 
-  // Descargar PNG automáticamente
+  // 1. Descargar PNG automáticamente
   const link = document.createElement("a");
   const safeName = customer.fullName.replace(/[^a-zA-Z0-9]+/g, "-");
   link.download = `Tarjeta-PerfuMaria-${safeName}.png`;
   link.href = canvas.toDataURL("image/png");
   link.click();
 
-  // Abrir chat de WhatsApp listo para adjuntar la foto descargada
+  // 2. Copiar la imagen PNG al portapapeles para pegar directo con Ctrl+V en WhatsApp
+  canvas.toBlob((blob) => {
+    if (blob && navigator.clipboard && typeof ClipboardItem !== "undefined") {
+      navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).catch(() => undefined);
+    }
+  }, "image/png");
+
+  // 3. Abrir WhatsApp con el enlace directo a su tarjeta digital QR + instrucción
   const phone = customer.phone.length === 10 ? `52${customer.phone}` : customer.phone;
+  const cardLink = `${window.location.origin}/?card=${encodeURIComponent(token)}`;
   const msg = encodeURIComponent(
-    `Hola ${customer.fullName}, te enviamos tu tarjeta digital de Perfu María (${customer.customerType === "WHOLESALE" ? "Mayorista" : "Cliente Frecuente"}). Preséntala en caja en cada visita.`,
+    `Hola ${customer.fullName}, te enviamos tu tarjeta digital de Perfu María (${customer.customerType === "WHOLESALE" ? "Mayorista" : "Cliente Frecuente"}).\n\nAbre tu tarjeta QR aquí:\n${cardLink}\n\nPreséntala en caja en cada visita.`,
   );
   window.open(`https://wa.me/${phone}?text=${msg}`, "_blank", "noopener,noreferrer");
 }
