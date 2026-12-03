@@ -1691,6 +1691,7 @@ html, body {
 }
 
 /* Hero de 1 pantalla completa (100vh) con cambio automático y scroll directo al catálogo */
+.scroll-story-track,
 .luxury-scroll-stage {
   height: 100vh !important;
   min-height: 100vh !important;
