@@ -9,6 +9,7 @@ import { downloadLoyaltyCardPngAndOpenWhatsApp, openLoyaltyCardPdf } from "./com
 import { LuxuryStoreHero } from "./components/LuxuryStoreHero";
 import { ProductsManagerPanel } from "./components/ProductsManagerPanel";
 import { PublicQrCardView } from "./components/PublicQrCardView";
+import { downloadAndOpenReceiptPdf, ReceiptData, sendReceiptPdfViaWhatsApp } from "./components/ReceiptPdf";
 import { UsersRolesPanel } from "./components/UsersRolesPanel";
 import {
   MaterialMovement,
@@ -129,24 +130,12 @@ export function App() {
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "TRANSFER">("CASH");
   const [cashReceivedInput, setCashReceivedInput] = useState("");
   const [charging, setCharging] = useState(false);
-  const [lastReceipt, setLastReceipt] = useState<{
-    receiptNumber: number;
-    createdAt: string;
-    paymentMethod: string;
-    subtotalCents: number;
-    discountCents: number;
-    taxCents: number;
-    totalCents: number;
-    cashReceivedCents: number;
-    changeGivenCents: number;
-    customerName?: string | null;
-    customerPhone?: string | null;
-    pointsEarned: number;
-    newPointsBalance: number;
-    newLifetimeSpendCents: number;
-    items: Array<{ label: string; quantity: number; volumeMl: number; lineTotalCents: number }>;
-  } | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [receiptPhone, setReceiptPhone] = useState("");
+  const [cancellingSale, setCancellingSale] = useState<SaleRecord | null>(null);
+  const [cancelEmail, setCancelEmail] = useState("");
+  const [cancelPassword, setCancelPassword] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
   const scannerRef = useRef<HTMLInputElement>(null);
 
   // Edición directa de existencia de materias primas
@@ -1045,19 +1034,29 @@ export function App() {
                         placeholder="WhatsApp del cliente (10 dígitos)…"
                         style={{ flex: 1, padding: "8px 10px", fontSize: "0.84rem", borderRadius: 8, border: "1px solid var(--border)" }}
                       />
-                      <a
-                        href={buildWhatsappUrl()}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
                         className="btn-whatsapp"
-                        style={{ whiteSpace: "nowrap" }}
+                        style={{ whiteSpace: "nowrap", border: 0, cursor: "pointer" }}
+                        onClick={async () => {
+                          const msg = await sendReceiptPdfViaWhatsApp(lastReceipt, receiptPhone);
+                          setNotice(msg);
+                        }}
                       >
-                        Enviar por WhatsApp
-                      </a>
+                        Enviar PDF WhatsApp
+                      </button>
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => window.print()}>
-                        Imprimir ticket
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ flex: 1 }}
+                        onClick={async () => {
+                          await downloadAndOpenReceiptPdf(lastReceipt);
+                          setNotice(`Ticket #${lastReceipt.receiptNumber} descargado en PDF.`);
+                        }}
+                      >
+                        Imprimir / Descargar PDF
                       </button>
                       <button type="button" className="btn" onClick={() => setLastReceipt(null)}>
                         Cerrar
@@ -1635,34 +1634,188 @@ export function App() {
                         <th>Fecha y hora</th>
                         <th>Artículos vendidos</th>
                         <th style={{ textAlign: "right" }}>Total</th>
+                        <th style={{ textAlign: "right" }}>Acciones</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredSales.map((s) => (
-                        <tr key={s.id}>
-                          <td><strong>#{s.receiptNumber}</strong></td>
-                          <td>{new Date(s.createdAt).toLocaleString("es-MX")}</td>
-                          <td>
-                            {s.lines.map((l) => (
-                              <div key={l.id} style={{ fontSize: "0.86rem" }}>
-                                <strong>{l.quantity}×</strong> {l.product?.name ?? "Perfume"}
-                                {l.returnedQuantity > 0 && (
-                                  <span className="pill" style={{ marginLeft: 6, background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
-                                    Devuelto: {l.returnedQuantity}
+                      {filteredSales.map((s) => {
+                        const raw = s as SaleRecord & {
+                          subtotalCents?: number;
+                          discountCents?: number;
+                          paymentMethod?: string;
+                          cashReceivedCents?: number;
+                          changeGivenCents?: number;
+                          pointsEarned?: number;
+                          customerName?: string | null;
+                          customerPhone?: string | null;
+                          customerPoints?: number;
+                          customerSpend?: number;
+                        };
+                        const fullyCancelled = s.lines.length > 0 && s.lines.every((l) => l.returnedQuantity >= l.quantity);
+                        const toReceipt = (): ReceiptData => ({
+                          receiptNumber: s.receiptNumber,
+                          createdAt: s.createdAt,
+                          paymentMethod: raw.paymentMethod ?? "CASH",
+                          subtotalCents: raw.subtotalCents ?? s.totalCents,
+                          discountCents: raw.discountCents ?? 0,
+                          taxCents: Math.max(0, s.totalCents - ((raw.subtotalCents ?? s.totalCents) - (raw.discountCents ?? 0))),
+                          totalCents: s.totalCents,
+                          cashReceivedCents: raw.cashReceivedCents ?? s.totalCents,
+                          changeGivenCents: raw.changeGivenCents ?? 0,
+                          customerName: raw.customerName ?? null,
+                          customerPhone: raw.customerPhone ?? "",
+                          pointsEarned: raw.pointsEarned ?? 0,
+                          newPointsBalance: raw.customerPoints ?? 0,
+                          newLifetimeSpendCents: raw.customerSpend ?? 0,
+                          items: s.lines.map((l) => {
+                            const rl = l as typeof l & { volumeMl?: number; lineTotalCents?: number };
+                            return {
+                              label: l.product?.name ?? "Perfume",
+                              quantity: l.quantity,
+                              volumeMl: rl.volumeMl ?? 100,
+                              lineTotalCents: rl.lineTotalCents ?? 0,
+                            };
+                          }),
+                        });
+
+                        return (
+                          <tr key={s.id} style={{ opacity: fullyCancelled ? 0.6 : 1 }}>
+                            <td>
+                              <strong>#{s.receiptNumber}</strong>
+                              {fullyCancelled && (
+                                <div>
+                                  <span className="pill" style={{ background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
+                                    Cancelada
                                   </span>
+                                </div>
+                              )}
+                            </td>
+                            <td>{new Date(s.createdAt).toLocaleString("es-MX")}</td>
+                            <td>
+                              {s.lines.map((l) => (
+                                <div key={l.id} style={{ fontSize: "0.86rem" }}>
+                                  <strong>{l.quantity}×</strong> {l.product?.name ?? "Perfume"}
+                                  {l.returnedQuantity > 0 && (
+                                    <span className="pill" style={{ marginLeft: 6, background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
+                                      Devuelto: {l.returnedQuantity}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </td>
+                            <td style={{ textAlign: "right" }}>
+                              <strong style={{ color: "var(--accent)" }}>{formatMxn(s.totalCents)}</strong>
+                            </td>
+                            <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                              <div style={{ display: "inline-flex", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{ padding: "5px 9px", fontSize: "0.78rem" }}
+                                  onClick={() => {
+                                    const r = toReceipt();
+                                    setReceiptPhone(r.customerPhone ?? "");
+                                    setLastReceipt(r);
+                                  }}
+                                >
+                                  Ver ticket
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  style={{ padding: "5px 9px", fontSize: "0.78rem" }}
+                                  onClick={async () => {
+                                    await downloadAndOpenReceiptPdf(toReceipt());
+                                    setNotice(`Ticket #${s.receiptNumber} descargado en PDF.`);
+                                  }}
+                                >
+                                  PDF
+                                </button>
+                                {!fullyCancelled && (
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    style={{ padding: "5px 9px", fontSize: "0.78rem", color: "var(--danger)", borderColor: "#f0c2bd" }}
+                                    onClick={() => {
+                                      setCancelEmail("");
+                                      setCancelPassword("");
+                                      setCancellingSale(s);
+                                    }}
+                                  >
+                                    Cancelar
+                                  </button>
                                 )}
                               </div>
-                            ))}
-                          </td>
-                          <td style={{ textAlign: "right" }}>
-                            <strong style={{ color: "var(--accent)" }}>{formatMxn(s.totalCents)}</strong>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
               </div>
+
+              {cancellingSale && (
+                <div className="modal-backdrop" onClick={() => !cancelBusy && setCancellingSale(null)}>
+                  <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                      <h2 style={{ color: "var(--danger)" }}>Autorizar cancelación</h2>
+                      <button type="button" className="btn" onClick={() => setCancellingSale(null)} disabled={cancelBusy}>Cerrar</button>
+                    </div>
+                    <p style={{ fontSize: "0.88rem", color: "var(--ink-muted)", marginTop: 0 }}>
+                      Solo personal autorizado (<strong>Administrador o Gerente</strong>) puede cancelar el <strong>Ticket #{cancellingSale.receiptNumber}</strong> ({formatMxn(cancellingSale.totalCents)}). Se regresará el inventario y se ajustarán los puntos del cliente.
+                    </p>
+                    <form
+                      className="form-grid"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setCancelBusy(true);
+                        try {
+                          const res = await apiJson<{ refundCents: number; authorizedBy: string }>(
+                            `/api/pos/sales/${cancellingSale.id}/cancel`,
+                            {
+                              method: "POST",
+                              body: JSON.stringify({ authEmail: cancelEmail, authPassword: cancelPassword }),
+                            },
+                          );
+                          setCancellingSale(null);
+                          setNotice(`Ticket #${cancellingSale.receiptNumber} cancelado (${formatMxn(res.refundCents)}) — autorizado por ${res.authorizedBy}.`);
+                          await loadAll();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "No se pudo cancelar la venta.");
+                        } finally {
+                          setCancelBusy(false);
+                        }
+                      }}
+                    >
+                      <label>
+                        Correo de personal autorizado
+                        <input
+                          type="email"
+                          required
+                          value={cancelEmail}
+                          onChange={(e) => setCancelEmail(e.target.value)}
+                          placeholder="admin@perfumaria.local"
+                          autoFocus
+                        />
+                      </label>
+                      <label>
+                        Contraseña
+                        <input
+                          type="password"
+                          required
+                          value={cancelPassword}
+                          onChange={(e) => setCancelPassword(e.target.value)}
+                          placeholder="Ingresa tu contraseña"
+                        />
+                      </label>
+                      <button type="submit" className="btn btn-primary" style={{ background: "var(--danger)", borderColor: "var(--danger)" }} disabled={cancelBusy}>
+                        {cancelBusy ? "Verificando…" : "Confirmar cancelación de venta"}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
             </section>
           );
         })()}

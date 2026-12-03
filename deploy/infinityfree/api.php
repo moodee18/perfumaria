@@ -537,18 +537,92 @@ if ($route === 'pos/register' && $method === 'POST') {
 
 if ($route === 'pos/sales' && $method === 'GET') {
     requireAuth($pdo);
-    $sales = $pdo->query('SELECT * FROM Sale ORDER BY createdAt DESC LIMIT 50')->fetchAll();
+    $sales = $pdo->query('SELECT s.*, c.fullName AS customerName, c.phone AS customerPhone, c.pointsBalance AS customerPoints, c.lifetimeSpendCents AS customerSpend FROM Sale s LEFT JOIN Customer c ON c.id = s.customerId ORDER BY s.createdAt DESC LIMIT 100')->fetchAll();
     foreach ($sales as &$s) {
         $st = $pdo->prepare('SELECT l.*, p.name AS prodName, p.sku AS prodSku FROM SaleLine l LEFT JOIN Product p ON p.id = l.productId WHERE l.saleId = ?');
         $st->execute([$s['id']]);
         $s['lines'] = array_map(fn($l) => [
-            'id' => $l['id'], 'quantity' => (int)$l['quantity'], 'returnedQuantity' => (int)$l['returnedQuantity'],
+            'id' => $l['id'],
+            'quantity' => (int)$l['quantity'],
+            'returnedQuantity' => (int)$l['returnedQuantity'],
+            'unitPriceCents' => (int)$l['unitPriceCents'],
+            'lineTotalCents' => (int)$l['lineTotalCents'],
+            'volumeMl' => (int)($l['volumeMl'] ?? 100),
             'product' => ['name' => $l['itemLabel'] ?: ($l['prodName'] ?? 'Perfume'), 'sku' => $l['prodSku'] ?? ''],
         ], $st->fetchAll());
         $s['receiptNumber'] = (int)$s['receiptNumber'];
+        $s['subtotalCents'] = (int)$s['subtotalCents'];
+        $s['discountCents'] = (int)$s['discountCents'];
         $s['totalCents'] = (int)$s['totalCents'];
+        $s['cashReceivedCents'] = (int)$s['cashReceivedCents'];
+        $s['changeGivenCents'] = (int)$s['changeGivenCents'];
+        $s['pointsEarned'] = (int)$s['pointsEarned'];
+        $s['customerPoints'] = (int)($s['customerPoints'] ?? 0);
+        $s['customerSpend'] = (int)($s['customerSpend'] ?? 0);
     }
     jsonOut(['sales' => $sales]);
+}
+
+if (preg_match('#^pos/sales/([^/]+)/cancel$#', $route, $m) && $method === 'POST') {
+    requireAuth($pdo, ['ADMIN', 'MANAGER', 'CASHIER']);
+    $authEmail = strtolower(trim((string)($body['authEmail'] ?? '')));
+    $authPassword = (string)($body['authPassword'] ?? '');
+    if ($authEmail === '' || $authPassword === '') {
+        jsonOut(['error' => 'Se requiere correo y contraseña de personal autorizado.'], 401);
+    }
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust->execute([$authEmail]);
+    $authUser = $ust->fetch();
+    if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
+        jsonOut(['error' => 'Correo o contraseña incorrectos.'], 401);
+    }
+    if (!in_array(strtoupper((string)$authUser['role']), ['ADMIN', 'MANAGER'], true)) {
+        jsonOut(['error' => 'Solo un Administrador o Gerente puede cancelar una venta.'], 403);
+    }
+
+    $saleId = $m[1];
+    $sst = $pdo->prepare('SELECT * FROM Sale WHERE id = ? LIMIT 1');
+    $sst->execute([$saleId]);
+    $sale = $sst->fetch();
+    if (!$sale) jsonOut(['error' => 'Venta no encontrada.'], 404);
+
+    $lst = $pdo->prepare('SELECT * FROM SaleLine WHERE saleId = ?');
+    $lst->execute([$saleId]);
+    $lines = $lst->fetchAll();
+
+    $pdo->beginTransaction();
+    try {
+        $refundTotal = 0;
+        foreach ($lines as $l) {
+            $rem = (int)$l['quantity'] - (int)$l['returnedQuantity'];
+            if ($rem <= 0) continue;
+            $refundTotal += (int)$l['unitPriceCents'] * $rem;
+            $pdo->prepare('UPDATE SaleLine SET returnedQuantity = quantity WHERE id = ?')->execute([$l['id']]);
+            if ($l['productId']) {
+                $pdo->prepare('UPDATE Product SET stockOnHand = stockOnHand + ?, updatedAt = ? WHERE id = ?')
+                    ->execute([$rem, nowIso(), $l['productId']]);
+                $pdo->prepare('INSERT INTO StockMovement (id, productId, actorId, type, quantity, note, createdAt) VALUES (?, ?, ?, "RETURN", ?, ?, ?)')
+                    ->execute([uid(), $l['productId'], $authUser['id'], $rem, "Cancelación Ticket #{$sale['receiptNumber']} por {$authUser['name']}", nowIso()]);
+            }
+        }
+        if ($refundTotal <= 0) {
+            $pdo->rollBack();
+            jsonOut(['error' => 'Esta venta ya fue cancelada o devuelta por completo.'], 409);
+        }
+        $open = $pdo->query('SELECT * FROM CashRegister WHERE closedAt IS NULL LIMIT 1')->fetch();
+        if ($open) {
+            $pdo->prepare('UPDATE CashRegister SET refundCents = refundCents + ? WHERE id = ?')->execute([$refundTotal, $open['id']]);
+        }
+        if (!empty($sale['customerId'])) {
+            $pdo->prepare('UPDATE Customer SET lifetimeSpendCents = MAX(0, lifetimeSpendCents - ?), pointsBalance = MAX(0, pointsBalance - ?) WHERE id = ?')
+                ->execute([(int)$sale['totalCents'], (int)$sale['pointsEarned'], $sale['customerId']]);
+        }
+        $pdo->commit();
+        jsonOut(['ok' => true, 'refundCents' => $refundTotal, 'authorizedBy' => $authUser['name']]);
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        jsonOut(['error' => $e->getMessage()], 500);
+    }
 }
 
 if ($route === 'pos/sales' && $method === 'POST') {
@@ -725,6 +799,65 @@ if ($route === 'pos/returns' && $method === 'POST') {
         $pdo->prepare('UPDATE Product SET stockOnHand = stockOnHand + ? WHERE id = ?')->execute([$qty, $l['productId']]);
     }
     jsonOut(['refundCents' => $refund, 'pointsReversed' => 0, 'authorizedBy' => $authUser['name']]);
+}
+
+if (preg_match('#^pos/sales/([^/]+)/cancel$#', $route, $m) && $method === 'POST') {
+    requireAuth($pdo, ['ADMIN', 'MANAGER', 'CASHIER']);
+    $authEmail = strtolower(trim((string)($body['authEmail'] ?? '')));
+    $authPassword = (string)($body['authPassword'] ?? '');
+    if ($authEmail === '' || $authPassword === '') {
+        jsonOut(['error' => 'Se requiere correo y contraseña de personal autorizado.'], 401);
+    }
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust->execute([$authEmail]);
+    $authUser = $ust->fetch();
+    if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
+        jsonOut(['error' => 'Correo o contraseña incorrectos.'], 401);
+    }
+    if (!in_array($authUser['role'], ['ADMIN', 'MANAGER'], true)) {
+        jsonOut(['error' => 'Solo un Administrador o Gerente puede cancelar una venta.'], 403);
+    }
+    $saleId = $m[1];
+    $sst = $pdo->prepare('SELECT * FROM Sale WHERE id = ? LIMIT 1');
+    $sst->execute([$saleId]);
+    $sale = $sst->fetch();
+    if (!$sale) jsonOut(['error' => 'Venta no encontrada.'], 404);
+
+    $pdo->beginTransaction();
+    try {
+        $lst = $pdo->prepare('SELECT * FROM SaleLine WHERE saleId = ?');
+        $lst->execute([$saleId]);
+        $lines = $lst->fetchAll();
+        $refundTotal = 0;
+        foreach ($lines as $l) {
+            $rem = (int)$l['quantity'] - (int)$l['returnedQuantity'];
+            if ($rem <= 0) continue;
+            $refundTotal += (int)$l['unitPriceCents'] * $rem;
+            $pdo->prepare('UPDATE SaleLine SET returnedQuantity = quantity WHERE id = ?')->execute([$l['id']]);
+            if ($l['productId']) {
+                $pdo->prepare('UPDATE Product SET stockOnHand = stockOnHand + ? WHERE id = ?')->execute([$rem, $l['productId']]);
+                $pdo->prepare('INSERT INTO StockMovement (id, productId, actorId, type, quantity, note, createdAt) VALUES (?, ?, ?, "RETURN", ?, ?, ?)')
+                    ->execute([uid(), $l['productId'], $authUser['id'], $rem, "Cancelación Ticket #{$sale['receiptNumber']} por {$authUser['name']}", nowIso()]);
+            }
+        }
+        if ($refundTotal === 0) {
+            $pdo->rollBack();
+            jsonOut(['error' => 'Esta venta ya fue cancelada o devuelta por completo.'], 409);
+        }
+        $open = $pdo->query('SELECT * FROM CashRegister WHERE closedAt IS NULL LIMIT 1')->fetch();
+        if ($open) {
+            $pdo->prepare('UPDATE CashRegister SET refundCents = refundCents + ? WHERE id = ?')->execute([$refundTotal, $open['id']]);
+        }
+        if (!empty($sale['customerId'])) {
+            $pdo->prepare('UPDATE Customer SET lifetimeSpendCents = MAX(0, lifetimeSpendCents - ?), pointsBalance = MAX(0, pointsBalance - ?) WHERE id = ?')
+                ->execute([(int)$sale['totalCents'], (int)$sale['pointsEarned'], $sale['customerId']]);
+        }
+        $pdo->commit();
+        jsonOut(['ok' => true, 'refundCents' => $refundTotal, 'authorizedBy' => $authUser['name']]);
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        jsonOut(['error' => $e->getMessage()], 500);
+    }
 }
 
 if ($route === 'loyalty/customers' && $method === 'GET') {
