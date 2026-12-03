@@ -420,40 +420,86 @@ export function ReturnsPanel({
   onDone: (msg: string) => Promise<void>;
   onError: (msg: string) => void;
 }) {
+  const [pendingReturn, setPendingReturn] = useState<{
+    saleLineId: string;
+    label: string;
+    quantity: number;
+    reason: string;
+  } | null>(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
   const returnable = sales.flatMap((s) =>
     s.lines
       .filter((l) => l.quantity > l.returnedQuantity)
       .map((l) => ({ sale: s, line: l, remaining: l.quantity - l.returnedQuantity })),
   );
 
+  async function confirmReturn(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!pendingReturn) return;
+    setSubmitting(true);
+    try {
+      const res = await apiJson<{ refundCents: number; pointsReversed: number; authorizedBy?: string }>("/api/pos/returns", {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: crypto.randomUUID(),
+          saleLineId: pendingReturn.saleLineId,
+          quantity: pendingReturn.quantity,
+          reason: pendingReturn.reason,
+          authEmail,
+          authPassword,
+        }),
+      });
+      setPendingReturn(null);
+      setAuthEmail("");
+      setAuthPassword("");
+      await onDone(
+        `Devolución de ${formatMxn(res.refundCents)} autorizada${res.authorizedBy ? ` por ${res.authorizedBy}` : ""}${res.pointsReversed > 0 ? ` (${res.pointsReversed} puntos descontados)` : ""}.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "No se pudo registrar la devolución.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="card" style={{ marginTop: 18 }}>
       <h3>Registrar devolución de cliente</h3>
       <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
-        Si el cliente acumuló puntos en esta compra, se ajustarán automáticamente.
+        Toda devolución o cancelación requiere confirmación con usuario y contraseña. Si el cliente acumuló puntos, se ajustan automáticamente.
       </p>
+      {!hasOpenRegister && (
+        <div className="alert alert-error" style={{ marginTop: 10 }}>
+          La caja está cerrada. Abre un turno en <strong>Corte y Arqueo</strong> para poder devolver efectivo.
+        </div>
+      )}
       <form
         className="form-grid"
         style={{ marginTop: 10, maxWidth: 540 }}
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          const form = e.currentTarget;
-          const fd = new FormData(form);
-          try {
-            const res = await apiJson<{ refundCents: number; pointsReversed: number }>("/api/pos/returns", {
-              method: "POST",
-              body: JSON.stringify({
-                idempotencyKey: crypto.randomUUID(),
-                saleLineId: fd.get("saleLineId"),
-                quantity: Number(fd.get("quantity")),
-                reason: fd.get("reason"),
-              }),
-            });
-            form.reset();
-            await onDone(`Devolución de ${formatMxn(res.refundCents)} registrada${res.pointsReversed > 0 ? ` (${res.pointsReversed} puntos descontados)` : ""}.`);
-          } catch (err) {
-            onError(err instanceof Error ? err.message : "No se pudo registrar la devolución.");
+          if (!hasOpenRegister) {
+            onError("Abre la caja en Corte y Arqueo antes de registrar una devolución.");
+            return;
           }
+          const fd = new FormData(e.currentTarget);
+          const saleLineId = String(fd.get("saleLineId") ?? "");
+          const quantity = Number(fd.get("quantity") ?? 1);
+          const reason = String(fd.get("reason") ?? "").trim();
+          const match = returnable.find((r) => r.line.id === saleLineId);
+          if (!match) {
+            onError("Selecciona una venta y perfume válido.");
+            return;
+          }
+          setPendingReturn({
+            saleLineId,
+            label: `Ticket #${match.sale.receiptNumber} · ${match.line.product?.name ?? "Perfume"}`,
+            quantity,
+            reason,
+          });
         }}
       >
         <label>
@@ -469,10 +515,51 @@ export function ReturnsPanel({
         </label>
         <label>Cantidad a devolver<input name="quantity" type="number" min="1" defaultValue="1" required /></label>
         <label>Motivo de la devolución<input name="reason" required minLength={3} placeholder="Ej. Cambio de fragancia" /></label>
-        <button className="btn btn-primary" disabled={!hasOpenRegister || returnable.length === 0} type="submit">
+        <button className="btn btn-primary" disabled={returnable.length === 0} type="submit">
           Devolver efectivo
         </button>
       </form>
+
+      {pendingReturn && (
+        <div className="modal-backdrop" onClick={() => !submitting && setPendingReturn(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <h2 style={{ color: "var(--accent)" }}>Autorizar devolución</h2>
+              <button type="button" className="btn" onClick={() => setPendingReturn(null)} disabled={submitting}>Cancelar</button>
+            </div>
+            <div style={{ padding: 10, borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", marginBottom: 12, fontSize: "0.88rem" }}>
+              <div><strong>{pendingReturn.label}</strong></div>
+              <div>Cantidad: <strong>{pendingReturn.quantity}</strong> · Motivo: <strong>{pendingReturn.reason}</strong></div>
+            </div>
+            <form className="form-grid" onSubmit={confirmReturn}>
+              <label>
+                Correo / Usuario que autoriza
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="admin@perfumaria.local"
+                  autoFocus
+                />
+              </label>
+              <label>
+                Contraseña
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Ingresa tu contraseña"
+                />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
+                {submitting ? "Verificando…" : "Confirmar y devolver efectivo"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -192,6 +192,18 @@ export function App() {
   }, [loadAll]);
 
   useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = window.setTimeout(() => setError(""), 6500);
+    return () => window.clearTimeout(t);
+  }, [error]);
+
+  useEffect(() => {
     if (user && tab === "pos") {
       const id = window.requestAnimationFrame(() => scannerRef.current?.focus());
       return () => window.cancelAnimationFrame(id);
@@ -697,8 +709,22 @@ export function App() {
           </div>
         </header>
 
-        {error && <div className="alert alert-error" role="alert">{error}</div>}
-        {notice && <div className="alert alert-success" role="status">{notice}</div>}
+        {(error || notice) && (
+          <div className="toast-stack" aria-live="polite">
+            {error && (
+              <div className="toast-popup toast-error" role="alert">
+                <span>⚠️ {error}</span>
+                <button type="button" onClick={() => setError("")} aria-label="Cerrar">✕</button>
+              </div>
+            )}
+            {notice && (
+              <div className="toast-popup toast-success" role="status">
+                <span>✓ {notice}</span>
+                <button type="button" onClick={() => setNotice("")} aria-label="Cerrar">✕</button>
+              </div>
+            )}
+          </div>
+        )}
 
         {cameraOpen && (
           <CameraScannerModal

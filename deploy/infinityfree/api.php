@@ -631,8 +631,19 @@ if ($route === 'pos/sales' && $method === 'POST') {
 
 if ($route === 'pos/returns' && $method === 'POST') {
     $actor = requireAuth($pdo, ['ADMIN', 'MANAGER', 'CASHIER']);
+    $authEmail = strtolower(trim((string)($body['authEmail'] ?? '')));
+    $authPassword = (string)($body['authPassword'] ?? '');
+    if ($authEmail === '' || $authPassword === '') {
+        jsonOut(['error' => 'Se requiere usuario y contraseña para autorizar la devolución.'], 401);
+    }
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust->execute([$authEmail]);
+    $authUser = $ust->fetch();
+    if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
+        jsonOut(['error' => 'Usuario o contraseña incorrectos para autorizar la devolución.'], 401);
+    }
     $open = $pdo->query('SELECT * FROM CashRegister WHERE closedAt IS NULL LIMIT 1')->fetch();
-    if (!$open) jsonOut(['error' => 'Abre la caja antes de devolver.'], 409);
+    if (!$open) jsonOut(['error' => 'Abre la caja en "Corte y Arqueo" antes de registrar una devolución.'], 409);
     $lineId = (string)($body['saleLineId'] ?? '');
     $qty = max(1, (int)($body['quantity'] ?? 1));
     $st = $pdo->prepare('SELECT * FROM SaleLine WHERE id = ?');
@@ -645,7 +656,7 @@ if ($route === 'pos/returns' && $method === 'POST') {
     if ($l['productId']) {
         $pdo->prepare('UPDATE Product SET stockOnHand = stockOnHand + ? WHERE id = ?')->execute([$qty, $l['productId']]);
     }
-    jsonOut(['refundCents' => $refund, 'pointsReversed' => 0]);
+    jsonOut(['refundCents' => $refund, 'pointsReversed' => 0, 'authorizedBy' => $authUser['name']]);
 }
 
 if ($route === 'loyalty/customers' && $method === 'GET') {
