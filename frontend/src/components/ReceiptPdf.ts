@@ -204,7 +204,7 @@ export async function sendReceiptPdfViaWhatsApp(receipt: ReceiptData, rawPhone: 
   const text =
     `¡Hola! Gracias por tu compra en *Perfu María*.\n\n` +
     `Te compartimos tu *Ticket de Compra en PDF* (Ticket *#${receipt.receiptNumber}* · Total *${formatMxn(receipt.totalCents)}*) (Pagado).\n\n` +
-    `Soriana Tapachula 17 Ote · IG: @perfumaria_47` +
+    `Soriana Tapachula 17 Ote · IG/TikTok: @perfumaria_47 · FB: PerfuMaría` +
     (pdfUrl ? `\n\nVer / Descargar Ticket en PDF:\n${pdfUrl}` : "");
 
   const url = waPhone

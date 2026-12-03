@@ -1,5 +1,11 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiJson, Customer, formatMxn, Product, RawMaterial, User, WholesaleTier } from "./api";
+import {
+  ConcentrationType,
+  defaultConcentrationForName,
+  getOfficialPriceCents,
+  getVolumesForConcentration,
+} from "./pricing";
 import { Code128LikeSvg, Ean13Svg, QrTokenBadge } from "./components/BarcodeSvg";
 import { CameraScannerModal } from "./components/CameraScannerModal";
 import { CashCutPanel, RegisterHistoryRow, RegisterSummaryCurrent } from "./components/CashCutPanel";
@@ -38,6 +44,7 @@ type CartItem = {
   unitPriceCents?: number;
   label: string;
   serviceMode: "WITH_CONTAINER" | "REFILL" | "PURE_ESSENCE";
+  concentration?: ConcentrationType;
   volumeMl: number;
   quantity: number;
 };
@@ -291,9 +298,10 @@ export function App() {
 
   function addToCart(product: Product, mode: "WITH_CONTAINER" | "REFILL", volumeMl?: number) {
     setError("");
-    const ml = volumeMl ?? product.formulas?.[0]?.baseVolumeMl ?? product.volumeMl ?? 100;
+    const concentration = defaultConcentrationForName(product.name);
+    const ml = volumeMl ?? 100;
     const available = getAvailableUnits(product, mode, ml, materials);
-    const key = `${product.id}|${mode}|${ml}`;
+    const key = `${product.id}|${mode}|${concentration}|${ml}`;
 
     const alreadyInCart = cart
       .filter((i) => i.kind === "PRODUCT" && i.product?.id === product.id && (!product.formulas?.[0] || i.key === key))
@@ -310,9 +318,12 @@ export function App() {
       if (existing) {
         return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + 1 } : i));
       }
-      return [...prev, { key, kind: "PRODUCT", product, label: product.name, serviceMode: mode, volumeMl: ml, quantity: 1 }];
+      return [
+        ...prev,
+        { key, kind: "PRODUCT", product, label: product.name, serviceMode: mode, concentration, volumeMl: ml, quantity: 1 },
+      ];
     });
-    setNotice(`${product.name} (${mode === "REFILL" ? "Rellenado" : "Con envase"} · ${ml} ml) agregado.`);
+    setNotice(`${product.name} (${concentration === "ELIXIR" ? "Elixir" : "Perfume"} · ${ml} ml) agregado.`);
     window.requestAnimationFrame(() => scannerRef.current?.focus());
   }
 
@@ -393,15 +404,13 @@ export function App() {
         totalEssenceG += (item.essenceGrams ?? 0) * item.quantity;
         totalPerfumolG += (item.perfumolGrams ?? 0) * item.quantity;
       } else if (item.product) {
+        const conc = item.concentration ?? defaultConcentrationForName(item.product.name);
+        const unitPrice = getOfficialPriceCents(conc, item.volumeMl, item.serviceMode === "REFILL");
+        subtotal += unitPrice * item.quantity;
         const formula = item.product.formulas?.[0];
-        const baseMl = formula?.baseVolumeMl ?? item.product.volumeMl ?? 100;
-        const scale = item.volumeMl / baseMl;
-        const basePrice =
-          item.serviceMode === "REFILL" && item.product.refillPriceCents != null
-            ? item.product.refillPriceCents
-            : item.product.priceCents;
-        subtotal += Math.round(basePrice * scale) * item.quantity;
         if (formula) {
+          const baseMl = formula.baseVolumeMl || 100;
+          const scale = item.volumeMl / baseMl;
           totalEssenceG += formula.essenceGrams * scale * item.quantity;
           totalPerfumolG += formula.perfumolGrams * scale * item.quantity;
         }
@@ -445,18 +454,13 @@ export function App() {
     setNotice("");
     setCharging(true);
     const snapshotItems = cart.map((i) => {
+      const conc = i.concentration ?? defaultConcentrationForName(i.label);
       const unit =
         i.kind === "ESSENCE"
           ? (i.unitPriceCents ?? 0)
-          : i.product
-            ? Math.round(
-              (i.serviceMode === "REFILL" && i.product.refillPriceCents != null
-                ? i.product.refillPriceCents
-                : i.product.priceCents) *
-              (i.volumeMl / (i.product.formulas?.[0]?.baseVolumeMl ?? i.product.volumeMl ?? 100)),
-            )
-            : 0;
-      return { label: i.label, quantity: i.quantity, volumeMl: i.volumeMl, lineTotalCents: unit * i.quantity };
+          : getOfficialPriceCents(conc, i.volumeMl, i.serviceMode === "REFILL");
+      const concTag = i.kind === "PRODUCT" ? (conc === "ELIXIR" ? " · Elixir" : " · Perfume") : "";
+      return { label: `${i.label}${concTag}`, quantity: i.quantity, volumeMl: i.volumeMl, lineTotalCents: unit * i.quantity };
     });
     const receivedCents =
       paymentMethod === "CASH"
@@ -498,12 +502,18 @@ export function App() {
                 unitPriceCents: i.unitPriceCents,
                 itemLabel: i.label,
               }
-              : {
-                productId: i.product?.id,
-                quantity: i.quantity,
-                serviceMode: i.serviceMode,
-                customVolumeMl: i.volumeMl,
-              },
+              : (() => {
+                const conc = i.concentration ?? defaultConcentrationForName(i.label);
+                const unitPriceCents = getOfficialPriceCents(conc, i.volumeMl, i.serviceMode === "REFILL");
+                return {
+                  productId: i.product?.id,
+                  quantity: i.quantity,
+                  serviceMode: i.serviceMode,
+                  customVolumeMl: i.volumeMl,
+                  unitPriceCents,
+                  itemLabel: `${i.label} (${conc === "ELIXIR" ? "Elixir" : "Perfume"} ${i.volumeMl} ml)`,
+                };
+              })(),
           ),
           loyaltyQrToken: activeCard?.qrToken ?? null,
           pointsToRedeem,
@@ -1428,17 +1438,12 @@ export function App() {
                     </div>
                   ) : (
                     cart.map((item) => {
+                      const conc = item.concentration ?? defaultConcentrationForName(item.label);
                       const lineUnitCents =
                         item.kind === "ESSENCE"
                           ? (item.unitPriceCents ?? 0)
-                          : item.product
-                            ? Math.round(
-                              (item.serviceMode === "REFILL" && item.product.refillPriceCents != null
-                                ? item.product.refillPriceCents
-                                : item.product.priceCents) *
-                              (item.volumeMl / (item.product.formulas?.[0]?.baseVolumeMl ?? item.product.volumeMl ?? 100)),
-                            )
-                            : 0;
+                          : getOfficialPriceCents(conc, item.volumeMl, item.serviceMode === "REFILL");
+                      const allowedVols = getVolumesForConcentration(conc);
 
                       return (
                         <div className="cart-line" key={item.key}>
@@ -1456,26 +1461,38 @@ export function App() {
                             </div>
                           </div>
                           <div className="cart-line-meta">
-                            <span className={`pill ${item.serviceMode !== "WITH_CONTAINER" ? "pill-refill" : ""}`}>
-                              {item.serviceMode === "PURE_ESSENCE"
-                                ? "Pura esencia"
-                                : item.serviceMode === "REFILL"
-                                  ? "Rellenado"
-                                  : "Con envase"}
-                            </span>
                             {item.kind === "PRODUCT" ? (
-                              <select
-                                value={item.volumeMl}
-                                onChange={(e) => {
-                                  const nextMl = Number(e.target.value);
-                                  setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
-                                }}
-                                style={{ padding: "2px 6px", borderRadius: 6, width: "auto" }}
-                              >
-                                {[15, 30, 50, 100, 120].map((ml) => (
-                                  <option key={ml} value={ml}>{ml} ml</option>
-                                ))}
-                              </select>
+                              <>
+                                <select
+                                  value={conc}
+                                  onChange={(e) => {
+                                    const nextConc = e.target.value as ConcentrationType;
+                                    const nextVols = getVolumesForConcentration(nextConc);
+                                    const nextMl = nextVols.includes(item.volumeMl) ? item.volumeMl : nextVols[0];
+                                    setCart((prev) =>
+                                      prev.map((c) => (c.key === item.key ? { ...c, concentration: nextConc, volumeMl: nextMl } : c)),
+                                    );
+                                  }}
+                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.78rem", fontWeight: 600 }}
+                                >
+                                  <option value="PERFUME">Perfume (30%)</option>
+                                  <option value="ELIXIR">Elixir (45-50%)</option>
+                                </select>
+                                <select
+                                  value={allowedVols.includes(item.volumeMl) ? item.volumeMl : allowedVols[0]}
+                                  onChange={(e) => {
+                                    const nextMl = Number(e.target.value);
+                                    setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
+                                  }}
+                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.78rem" }}
+                                >
+                                  {allowedVols.map((ml) => (
+                                    <option key={ml} value={ml}>
+                                      {ml} ml · {formatMxn(getOfficialPriceCents(conc, ml, item.serviceMode === "REFILL"))}
+                                    </option>
+                                  ))}
+                                </select>
+                              </>
                             ) : (
                               <small>{item.volumeMl} ml</small>
                             )}

@@ -670,10 +670,12 @@ if ($route === 'pos/sales' && $method === 'POST') {
                     ->execute([uid(), $pid, $actor['id'], -$qty, "Venta #{$receiptNo}", nowIso()]);
 
                 $isRefill = $mode === 'REFILL';
-                $unitPrice = ($isRefill && $prod['refillPriceCents'] !== null) ? (int)$prod['refillPriceCents'] : (int)$prod['priceCents'];
+                $reqUnitPrice = isset($lr['unitPriceCents']) && (int)$lr['unitPriceCents'] > 0 ? (int)$lr['unitPriceCents'] : null;
+                $unitPrice = $reqUnitPrice ?? (($isRefill && $prod['refillPriceCents'] !== null) ? (int)$prod['refillPriceCents'] : (int)$prod['priceCents']);
                 $lineTot = $unitPrice * $qty;
                 $subtotal += $lineTot;
-                $preparedLines[] = [$pid, $prod['name'], $qty, $unitPrice, $lineTot, $mode, (int)($lr['customVolumeMl'] ?? 100), 0, 0, (int)$prod['costCents'] * $qty];
+                $lineLabel = !empty($lr['itemLabel']) ? (string)$lr['itemLabel'] : $prod['name'];
+                $preparedLines[] = [$pid, $lineLabel, $qty, $unitPrice, $lineTot, $mode, (int)($lr['customVolumeMl'] ?? 100), 0, 0, (int)$prod['costCents'] * $qty];
             }
         }
 
@@ -1159,18 +1161,18 @@ function initSchemaAndSeed(PDO $pdo): void {
     if ((int)$pdo->query('SELECT COUNT(*) FROM Product')->fetchColumn() === 0) {
         $now = nowIso();
         $products = [
-            ['prod-val-bir','VAL-BIR-100','Valentino Uomo Born In Roma','Valentino','Amaderada Aromática','100 ml',100,'/images/perfumes/perfume_valentino.jpg',259900,195000,130000,15],
-            ['prod-dior-elx','DIOR-SAU-ELX','Christian Dior Sauvage Elixir','Dior','Especiada Amaderada','60 ml',60,'/images/perfumes/perfume_sauvage_elixir.jpg',516700,385000,260000,10],
-            ['prod-miss-dior','DIOR-MISS-100','Dior Miss Dior Eau De Parfum','Dior','Floral Fresca','100 ml',100,'/images/perfumes/perfume_miss_dior.jpg',399900,295000,200000,12],
-            ['prod-ysl-myslf','YSL-MYSLF-100','Yves Saint Laurent Myslf EDP','Yves Saint Laurent','Floral Amaderada','100 ml',100,'/images/perfumes/perfume_ysl_myslf.jpg',259000,190000,135000,18],
-            ['prod-jpg-lebeau','JPG-LEBEAU-125','Jean Paul Gaultier Le Beau EDT','Jean Paul Gaultier','Amaderada Fresca','125 ml',125,'/images/perfumes/perfume_jpg_lebeau.jpg',151300,115000,78000,20],
-            ['prod-dior-edp','DIOR-SAU-EDP','Sauvage By Christian Dior EDP','Dior','Ámbar Fougère','100 ml',100,'/images/perfumes/perfume_sauvage_edp.jpg',423800,310000,210000,14],
-            ['prod-arm-elx','ARM-ADG-ELX','Acqua Di Giò Elixir Giorgio Armani','Giorgio Armani','Aromática Amaderada','100 ml',100,'/images/perfumes/perfume_acqua_elixir.jpg',229900,175000,115000,14],
-            ['prod-ver-eros','VER-EROS-100','Versace Eros Eau De Toilette','Versace','Aromática Fougère','100 ml',100,'/images/perfumes/perfume_versace_eros.jpg',159400,120000,82000,22],
-            ['prod-jpg-lme','JPG-LEMALE-125','Jean Paul Gaultier Le Male Elixir','Jean Paul Gaultier','Ámbar Aromática','125 ml',125,'/images/perfumes/perfume_jpg_lemale_elixir.jpg',179900,135000,92000,16],
-            ['prod-arm-pro','ARM-ADG-PRO','Giorgio Armani Acqua Di Giò Profondo','Giorgio Armani','Marina Aromática','100 ml',100,'/images/perfumes/perfume_sauvage_edp.jpg',243300,185000,125000,13],
-            ['prod-dg-lbsv','DG-LBSV-100','Dolce & Gabbana Light Blue Summer Vibes','Dolce & Gabbana','Cítrica Amaderada','100 ml',100,'/images/perfumes/perfume_miss_dior.jpg',199200,150000,102000,17],
-            ['prod-val-biri','VAL-BIRI-100','Valentino Born In Roma Intense','Valentino','Ámbar Vainilla','100 ml',100,'/images/perfumes/perfume_valentino.jpg',244600,185000,124000,15],
+            ['prod-val-bir','VAL-BIR-100','Valentino Uomo Born In Roma','Valentino','Amaderada Aromática','100 ml · Perfume 30%',100,'/images/perfumes/perfume_valentino.jpg',38500,34000,14500,15],
+            ['prod-dior-elx','DIOR-SAU-ELX','Christian Dior Sauvage Elixir','Dior','Especiada Amaderada','100 ml · Elixir 45-50%',100,'/images/perfumes/perfume_sauvage_elixir.jpg',49000,44500,21000,10],
+            ['prod-miss-dior','DIOR-MISS-100','Dior Miss Dior Eau De Parfum','Dior','Floral Fresca','100 ml · Perfume 30%',100,'/images/perfumes/perfume_miss_dior.jpg',38500,34000,14500,12],
+            ['prod-ysl-myslf','YSL-MYSLF-100','Yves Saint Laurent Myslf EDP','Yves Saint Laurent','Floral Amaderada','100 ml · Perfume 30%',100,'/images/perfumes/perfume_ysl_myslf.jpg',38500,34000,14500,18],
+            ['prod-jpg-lebeau','JPG-LEBEAU-100','Jean Paul Gaultier Le Beau EDT','Jean Paul Gaultier','Amaderada Fresca','100 ml · Perfume 30%',100,'/images/perfumes/perfume_jpg_lebeau.jpg',38500,34000,14500,20],
+            ['prod-dior-edp','DIOR-SAU-EDP','Sauvage By Christian Dior EDP','Dior','Ámbar Fougère','100 ml · Perfume 30%',100,'/images/perfumes/perfume_sauvage_edp.jpg',38500,34000,14500,14],
+            ['prod-arm-elx','ARM-ADG-ELX','Acqua Di Giò Elixir Giorgio Armani','Giorgio Armani','Aromática Amaderada','100 ml · Elixir 45-50%',100,'/images/perfumes/perfume_acqua_elixir.jpg',49000,44500,21000,14],
+            ['prod-ver-eros','VER-EROS-100','Versace Eros Eau De Toilette','Versace','Aromática Fougère','100 ml · Perfume 30%',100,'/images/perfumes/perfume_versace_eros.jpg',38500,34000,14500,22],
+            ['prod-jpg-lme','JPG-LEMALE-100','Jean Paul Gaultier Le Male Elixir','Jean Paul Gaultier','Ámbar Aromática','100 ml · Elixir 45-50%',100,'/images/perfumes/perfume_jpg_lemale_elixir.jpg',49000,44500,21000,16],
+            ['prod-arm-pro','ARM-ADG-PRO','Giorgio Armani Acqua Di Giò Profondo','Giorgio Armani','Marina Aromática','100 ml · Perfume 30%',100,'/images/perfumes/perfume_sauvage_edp.jpg',38500,34000,14500,13],
+            ['prod-dg-lbsv','DG-LBSV-100','Dolce & Gabbana Light Blue Summer Vibes','Dolce & Gabbana','Cítrica Amaderada','100 ml · Perfume 30%',100,'/images/perfumes/perfume_miss_dior.jpg',38500,34000,14500,17],
+            ['prod-val-biri','VAL-BIRI-100','Valentino Born In Roma Intense','Valentino','Ámbar Vainilla','100 ml · Elixir 45-50%',100,'/images/perfumes/perfume_valentino.jpg',49000,44500,21000,15],
         ];
         $st = $pdo->prepare('INSERT INTO Product (id, sku, name, brand, fragrance, presentation, volumeMl, imageUrl, priceCents, refillPriceCents, costCents, stockOnHand, lowStockAt, containsAlcohol, allowsRefill, active, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 1, 1, 1, ?, ?)');
         foreach ($products as $p) $st->execute([...$p, $now, $now]);
@@ -1195,5 +1197,15 @@ function initSchemaAndSeed(PDO $pdo): void {
         ];
         $mst = $pdo->prepare('INSERT INTO RawMaterial (id, internalCode, barcode, name, materialType, unitOfMeasure, costPerUnitCents, stockOnHand, minStock, active, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)');
         foreach ($mats as $m) $mst->execute([$m[0], $m[1], $m[1], $m[2], $m[3], $m[4], $m[5], $m[6], $m[7], $now, $now]);
+    }
+
+    // Migración única a precios oficiales Perfu María (Perfume 30% $385 / Elixir 45-50% $490 en 100 ml)
+    $migrated = $pdo->query("SELECT val FROM AppSequence WHERE name = 'official_prices_v1'")->fetchColumn();
+    if (!$migrated) {
+        $elixirIds = ['prod-dior-elx', 'prod-arm-elx', 'prod-jpg-lme', 'prod-val-biri'];
+        $pdo->exec("UPDATE Product SET priceCents = 38500, refillPriceCents = 34000, costCents = 14500, presentation = '100 ml · Perfume 30%', volumeMl = 100 WHERE id LIKE 'prod-%'");
+        $stElx = $pdo->prepare("UPDATE Product SET priceCents = 49000, refillPriceCents = 44500, costCents = 21000, presentation = '100 ml · Elixir 45-50%', volumeMl = 100 WHERE id = ?");
+        foreach ($elixirIds as $eid) $stElx->execute([$eid]);
+        $pdo->exec("INSERT OR REPLACE INTO AppSequence (name, val) VALUES ('official_prices_v1', 1)");
     }
 }
