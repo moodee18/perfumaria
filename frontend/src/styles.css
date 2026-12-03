@@ -1553,3 +1553,60 @@ html, body {
     margin: 0 auto !important;
   }
 }
+
+/* iPhone / PWA safe-area & mobile overflow polish */
+.discount-chip {
+  flex-shrink: 0;
+}
+
+.pos-catalog-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 1040px) {
+  .main-area,
+  .main-area.pos-active {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 82px);
+  }
+
+  .sidebar,
+  .cart-panel {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  }
+
+  .mobile-bottom-nav {
+    height: calc(62px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@media (max-width: 720px) {
+  .perfume-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .perfume-card > div:last-child {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 2px;
+  }
+
+  .perfume-card > div:last-child small {
+    font-size: 0.64rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .perfume-card .btn-gold {
+    width: 100%;
+    text-align: center;
+    padding: 4px 6px !important;
+    font-size: 0.68rem !important;
+  }
+}
