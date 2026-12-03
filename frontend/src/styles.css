@@ -1,15 +1,17 @@
 :root {
-  --bg: #faf7f2;
+  --bg: #f5f1ea;
   --surface: #ffffff;
-  --surface-alt: #f3ede2;
-  --ink: #181411;
-  --ink-muted: #6c6258;
-  --gold: #b59148;
-  --gold-dark: #8c6d2f;
-  --border: #e6ddd0;
-  --danger: #a63429;
-  --success: #2a6b4e;
-  --radius: 12px;
+  --surface-alt: #f3ece0;
+  --ink: #1b1720;
+  --ink-muted: #675e6b;
+  --gold: #c99a3e;
+  --gold-dark: #9e7322;
+  --accent: #8f2438;
+  --accent-blue: #275882;
+  --border: #e3d7c6;
+  --danger: #c0392b;
+  --success: #1f7a53;
+  --radius: 14px;
 }
 
 * { box-sizing: border-box; }
@@ -39,8 +41,8 @@ button, input, select {
 }
 
 .sidebar {
-  background: #181411;
-  color: #f6f1e7;
+  background: linear-gradient(180deg, #1d1522 0%, #33131f 100%);
+  color: #f8f3ea;
   padding: 18px 14px;
   display: flex;
   flex-direction: column;
@@ -93,8 +95,8 @@ button, input, select {
 
 .nav-btn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
 .nav-btn.active {
-  background: rgba(181, 145, 72, 0.16);
-  border-color: rgba(181, 145, 72, 0.45);
+  background: linear-gradient(135deg, rgba(143, 36, 56, 0.9), rgba(201, 154, 62, 0.38));
+  border-color: rgba(224, 184, 97, 0.65);
   color: #fff;
 }
 
@@ -330,18 +332,18 @@ button, input, select {
 }
 
 .btn-primary {
-  background: #181411;
-  color: #faf7f2;
-  border-color: #181411;
+  background: linear-gradient(135deg, #275882, #1d4263);
+  color: #ffffff;
+  border-color: #1d4263;
 }
-.btn-primary:hover { background: #2c251f; }
+.btn-primary:hover { background: linear-gradient(135deg, #2f6999, #224d73); }
 
 .btn-gold {
-  background: var(--gold);
+  background: linear-gradient(135deg, #c99a3e, #a87b26);
   color: #fff;
-  border-color: var(--gold);
+  border-color: #a87b26;
 }
-.btn-gold:hover { background: var(--gold-dark); }
+.btn-gold:hover { background: linear-gradient(135deg, #b5862e, #8f651a); }
 
 .btn-whatsapp {
   background: #1d9f55;
@@ -359,10 +361,33 @@ button, input, select {
 
 .cart-panel {
   position: sticky;
-  top: 20px;
+  top: 16px;
+  min-height: calc(100vh - 110px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  border-top: 4px solid var(--accent);
+}
+
+.order-lines-scroll {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 160px;
+}
+
+.discount-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.discount-chip.active {
+  background: var(--accent-blue);
+  color: #fff;
+  border-color: var(--accent-blue);
 }
 
 .cart-line {

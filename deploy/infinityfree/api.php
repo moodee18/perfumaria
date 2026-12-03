@@ -158,8 +158,10 @@ if (preg_match('#^admin/staff/([^/]+)$#', $route, $m) && $method === 'PUT') {
     } else {
         $pdo->prepare('UPDATE User SET role = ?, disabled = ? WHERE id = ?')->execute([$role, $disabled, $targetId]);
     }
-    if (!empty($body['password']) && strlen((string)$body['password']) >= 12) {
-        $pdo->prepare('UPDATE User SET passwordHash = ? WHERE id = ?')->execute([password_hash((string)$body['password'], PASSWORD_BCRYPT), $targetId]);
+    if (!empty($body['password'])) {
+        $pw = (string)$body['password'];
+        if (strlen($pw) < 8 || strlen($pw) > 12) jsonOut(['error' => 'La contraseña debe tener entre 8 y 12 caracteres.'], 400);
+        $pdo->prepare('UPDATE User SET passwordHash = ? WHERE id = ?')->execute([password_hash($pw, PASSWORD_BCRYPT), $targetId]);
     }
     addAudit($pdo, $actor['id'], 'staff.updated', 'User', $targetId, ['actorName' => $actor['name'], 'role' => $role, 'disabled' => (bool)$disabled]);
     jsonOut(['ok' => true]);
@@ -189,7 +191,7 @@ if ($route === 'admin/staff' && $method === 'POST') {
     $name = trim((string)($body['name'] ?? ''));
     $pass = (string)($body['password'] ?? '');
     $role = (string)($body['role'] ?? 'CASHIER');
-    if (strlen($pass) < 12) jsonOut(['error' => 'La contraseña debe tener al menos 12 caracteres.'], 400);
+    if (strlen($pass) < 8 || strlen($pass) > 12) jsonOut(['error' => 'La contraseña debe tener entre 8 y 12 caracteres.'], 400);
     $id = uid();
     try {
         $pdo->prepare('INSERT INTO User (id, email, name, passwordHash, role, disabled, createdAt) VALUES (?, ?, ?, ?, ?, 0, ?)')
@@ -601,8 +603,9 @@ if ($route === 'pos/sales' && $method === 'POST') {
             }
         }
 
-        $discount = 0;
-        $total = max(0, $subtotal - $discount);
+        $discount = max(0, min($subtotal, (int)($body['manualDiscountCents'] ?? 0)));
+        $taxCents = !empty($body['includeVat']) ? (int)round(($subtotal - $discount) * 0.16) : 0;
+        $total = max(0, $subtotal - $discount + $taxCents);
         $pm = strtoupper((string)($body['paymentMethod'] ?? 'CASH'));
         $cashRec = (int)($body['cashReceivedCents'] ?? $total);
         if ($pm === 'CASH' && $cashRec < $total) $cashRec = $total;

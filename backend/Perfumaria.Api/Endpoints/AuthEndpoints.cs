@@ -97,7 +97,7 @@ public static class AuthEndpoints
             if (!string.IsNullOrWhiteSpace(req.Email)) target.Email = req.Email.Trim().ToLowerInvariant();
             target.Role = req.Role;
             target.Disabled = req.Disabled;
-            if (!string.IsNullOrWhiteSpace(req.Password) && req.Password.Length >= 12)
+            if (!string.IsNullOrWhiteSpace(req.Password) && req.Password.Length >= 8 && req.Password.Length <= 12)
                 target.PasswordHash = SecurityService.HashPassword(req.Password);
 
             security.AddAudit(actor.Id, "staff.updated", "User", target.Id, new { actorName = actor.Name, target.Role, target.Disabled });
@@ -146,8 +146,8 @@ public static class AuthEndpoints
             if (actor is null || actor.Role != Roles.Admin)
                 return Results.Json(new { error = "Solo Administración puede crear accesos." }, statusCode: 403);
 
-            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 12)
-                return Results.BadRequest(new { error = "La contraseña debe tener al menos 12 caracteres." });
+            if (string.IsNullOrWhiteSpace(req.Password) || req.Password.Length < 8 || req.Password.Length > 12)
+                return Results.BadRequest(new { error = "La contraseña debe tener entre 8 y 12 caracteres." });
 
             if (!Roles.All.Contains(req.Role))
                 return Results.BadRequest(new { error = "Rol no válido." });

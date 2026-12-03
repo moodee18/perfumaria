@@ -149,8 +149,8 @@ export function UsersRolesPanel({
                   </select>
                 </label>
                 <label style={{ fontSize: "0.82rem" }}>
-                  Nueva contraseña (opcional, mín. 12)
-                  <input type="password" minLength={12} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Dejar vacío para no cambiar" style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} />
+                  Nueva contraseña (opcional, 8 a 12)
+                  <input type="password" minLength={8} maxLength={12} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Dejar vacío para no cambiar" style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid var(--border)" }} />
                 </label>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -241,7 +241,7 @@ export function UsersRolesPanel({
           <form className="form-grid" onSubmit={handleCreate}>
             <label>Nombre completo<input name="name" required placeholder="Ej. María López" /></label>
             <label>Correo electrónico<input name="email" type="email" required placeholder="maria@perfumaria.mx" /></label>
-            <label>Contraseña (mínimo 12 caracteres)<input name="password" type="password" minLength={12} required /></label>
+            <label>Contraseña (8 a 12 caracteres)<input name="password" type="password" minLength={8} maxLength={12} required /></label>
             <label>
               Rol / Permisos
               <select name="role" defaultValue="CASHIER">

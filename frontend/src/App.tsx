@@ -118,6 +118,10 @@ export function App() {
   const [activeCard, setActiveCard] = useState<ScannedCard | null>(null);
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
   const [applyWholesale, setApplyWholesale] = useState(false);
+  const [discountMode, setDiscountMode] = useState<"PERCENT" | "AMOUNT">("PERCENT");
+  const [discountValue, setDiscountValue] = useState<number>(0);
+  const [includeVat, setIncludeVat] = useState(false);
+  const [loyaltyQuickInput, setLoyaltyQuickInput] = useState("");
   const scannerRef = useRef<HTMLInputElement>(null);
 
   // Edición directa de existencia de materias primas
@@ -375,23 +379,37 @@ export function App() {
       }
     }
 
-    let discount = 0;
+    let loyaltyDiscount = 0;
     const availBenefit = activeCard?.customer.wholesaleBenefits?.[0];
     if (activeCard?.cardType === "WHOLESALE" && applyWholesale && availBenefit) {
-      discount = Math.round(subtotal * (availBenefit.discountPercent / 100));
+      loyaltyDiscount = Math.round(subtotal * (availBenefit.discountPercent / 100));
     } else if (activeCard?.cardType === "RETAIL" && pointsToRedeem > 0) {
-      discount = Math.min(subtotal, pointsToRedeem * 100);
+      loyaltyDiscount = Math.min(subtotal, pointsToRedeem * 100);
     }
+
+    const afterLoyalty = Math.max(0, subtotal - loyaltyDiscount);
+    const manualDiscountCents =
+      discountValue > 0
+        ? discountMode === "PERCENT"
+          ? Math.min(afterLoyalty, Math.round(afterLoyalty * (Math.min(100, discountValue) / 100)))
+          : Math.min(afterLoyalty, Math.round(discountValue * 100))
+        : 0;
+
+    const discount = Math.min(subtotal, loyaltyDiscount + manualDiscountCents);
+    const netBeforeVat = Math.max(0, subtotal - discount);
+    const vatCents = includeVat ? Math.round(netBeforeVat * 0.16) : 0;
 
     return {
       subtotal,
       discount,
-      total: Math.max(0, subtotal - discount),
+      manualDiscountCents,
+      vatCents,
+      total: netBeforeVat + vatCents,
       totalEssenceG: Number(totalEssenceG.toFixed(2)),
       totalPerfumolG: Number(totalPerfumolG.toFixed(2)),
       availBenefit,
     };
-  }, [cart, activeCard, applyWholesale, pointsToRedeem]);
+  }, [cart, activeCard, applyWholesale, pointsToRedeem, discountMode, discountValue, includeVat]);
 
   async function completeSale() {
     setError("");
@@ -428,6 +446,8 @@ export function App() {
           loyaltyQrToken: activeCard?.qrToken ?? null,
           pointsToRedeem,
           applyWholesaleBenefit: applyWholesale,
+          manualDiscountCents: cartSummary.manualDiscountCents,
+          includeVat,
         }),
       });
 
@@ -441,6 +461,8 @@ export function App() {
       setCart([]);
       setActiveCard(null);
       setPointsToRedeem(0);
+      setDiscountValue(0);
+      setIncludeVat(false);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo completar la venta.");
@@ -771,7 +793,15 @@ export function App() {
                       const availRefill = product.allowsRefill ? getAvailableUnits(product, "REFILL", defaultMl, materials) : 0;
 
                       return (
-                        <article className="perfume-card" key={product.id}>
+                        <article
+                          className="perfume-card"
+                          key={product.id}
+                          onClick={() => {
+                            if (availBottle > 0) addToCart(product, "WITH_CONTAINER");
+                          }}
+                          style={{ cursor: availBottle > 0 ? "pointer" : "not-allowed", opacity: availBottle > 0 ? 1 : 0.65 }}
+                          title={availBottle > 0 ? "Toca para agregar a la orden de venta" : "Sin existencia"}
+                        >
                           {product.imageUrl ? (
                             <div className="perfume-photo-box">
                               <img src={product.imageUrl} alt={product.name} />
@@ -785,13 +815,26 @@ export function App() {
                           <div>
                             <small style={{ color: "var(--ink-muted)" }}>{product.brand} · {product.fragrance}</small>
                             <h3 style={{ fontSize: "1rem", marginTop: 2 }}>{product.name}</h3>
-                            <div style={{ marginTop: 6 }}>
+                            <div style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                               {availBottle > 0 ? (
                                 <span className="pill pill-refill">{availBottle} disponible(s)</span>
                               ) : (
                                 <span className="pill" style={{ background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
                                   Agotado
                                 </span>
+                              )}
+                              {product.allowsRefill && availRefill > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-gold"
+                                  style={{ padding: "3px 8px", fontSize: "0.74rem" }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    addToCart(product, "REFILL");
+                                  }}
+                                >
+                                  + Rellenar
+                                </button>
                               )}
                             </div>
                             {formula && (
@@ -800,30 +843,12 @@ export function App() {
                               </small>
                             )}
                           </div>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                            <strong>{formatMxn(product.priceCents)}</strong>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: "auto" }}>
+                            <strong style={{ color: "var(--accent)", fontSize: "1.05rem" }}>{formatMxn(product.priceCents)}</strong>
                             {product.allowsRefill && (
                               <small style={{ color: "var(--success)" }}>
                                 Rellenado: {formatMxn(product.refillPriceCents ?? product.priceCents)}
                               </small>
-                            )}
-                          </div>
-                          <div className="perfume-actions">
-                            <button
-                              className="btn btn-primary"
-                              disabled={availBottle <= 0}
-                              onClick={() => addToCart(product, "WITH_CONTAINER")}
-                            >
-                              {availBottle > 0 ? "+ Con envase" : "Sin stock"}
-                            </button>
-                            {product.allowsRefill && (
-                              <button
-                                className="btn btn-gold"
-                                disabled={availRefill <= 0}
-                                onClick={() => addToCart(product, "REFILL")}
-                              >
-                                {availRefill > 0 ? "+ Rellenar" : "Sin stock"}
-                              </button>
                             )}
                           </div>
                         </article>
@@ -834,16 +859,61 @@ export function App() {
               </div>
 
               <aside className="card cart-panel">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <h2>Ticket actual</h2>
-                  <span className="pill">{cart.reduce((s, i) => s + i.quantity, 0)} art.</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
+                  <div>
+                    <h2 style={{ fontSize: "1.05rem", letterSpacing: "0.04em", color: "var(--accent)" }}>ORDEN DE VENTA</h2>
+                    <small style={{ color: "var(--ink-muted)", fontStyle: "italic" }}>Pedido en mostrador & caja</small>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span className="pill">{cart.reduce((s, i) => s + i.quantity, 0)} art.</span>
+                    {cart.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: "5px 9px", fontSize: "0.78rem", color: "var(--danger)" }}
+                        onClick={() => {
+                          setCart([]);
+                          setDiscountValue(0);
+                          setIncludeVat(false);
+                        }}
+                      >
+                        Vaciar
+                      </button>
+                    )}
+                  </div>
                 </div>
 
+                <form
+                  style={{ display: "flex", gap: 6 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (loyaltyQuickInput.trim()) {
+                      void processScannedCode(loyaltyQuickInput.trim());
+                      setLoyaltyQuickInput("");
+                    }
+                  }}
+                >
+                  <input
+                    value={loyaltyQuickInput}
+                    onChange={(e) => setLoyaltyQuickInput(e.target.value)}
+                    placeholder="Cliente lealtad: QR, teléfono o nombre…"
+                    style={{ fontSize: "0.84rem", padding: "8px 10px" }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-indigo"
+                    style={{ whiteSpace: "nowrap", padding: "8px 12px" }}
+                    onClick={() => setCameraOpen(true)}
+                  >
+                    QR
+                  </button>
+                </form>
+
                 {activeCard && (
-                  <div style={{ padding: 10, borderRadius: 8, background: "#f8f0dc", border: "1px solid #e4cfa0", fontSize: "0.85rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <div style={{ padding: 10, borderRadius: 10, background: "#f8f0dc", border: "1px solid #e4cfa0", fontSize: "0.85rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <strong>{activeCard.customer.fullName}</strong>
-                      <button className="btn" style={{ padding: "2px 6px" }} onClick={() => setActiveCard(null)}>Quitar</button>
+                      <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: "0.75rem" }} onClick={() => setActiveCard(null)}>Quitar</button>
                     </div>
                     {activeCard.cardType === "RETAIL" ? (
                       <div style={{ marginTop: 6 }}>
@@ -876,71 +946,172 @@ export function App() {
                   </div>
                 )}
 
-                {cart.length === 0 ? (
-                  <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
-                    Escanea un código o elige un perfume disponible para comenzar la venta.
-                  </p>
-                ) : (
-                  <div>
-                    {cart.map((item) => (
-                      <div className="cart-line" key={item.key}>
-                        <div className="cart-line-top">
-                          <strong>{item.label}</strong>
-                          <div className="qty-stepper">
-                            <button type="button" onClick={() => updateCartQuantity(item, item.quantity - 1)}>−</button>
-                            <strong>{item.quantity}</strong>
-                            <button type="button" onClick={() => updateCartQuantity(item, item.quantity + 1)}>+</button>
+                <div className="order-lines-scroll">
+                  {cart.length === 0 ? (
+                    <div style={{ textAlign: "center", padding: "56px 16px", color: "var(--ink-muted)" }}>
+                      <div style={{ width: 52, height: 52, margin: "0 auto 12px", borderRadius: 14, border: "1.5px dashed var(--border)", display: "grid", placeItems: "center", fontSize: "1.4rem", color: "var(--accent)" }}>
+                        ✦
+                      </div>
+                      <strong style={{ display: "block", color: "var(--ink)", marginBottom: 4 }}>Orden de venta vacía</strong>
+                      <small>Toca un perfume del catálogo o escanea un código para agregarlo a la orden.</small>
+                    </div>
+                  ) : (
+                    cart.map((item) => {
+                      const lineUnitCents =
+                        item.kind === "ESSENCE"
+                          ? (item.unitPriceCents ?? 0)
+                          : item.product
+                            ? Math.round(
+                              (item.serviceMode === "REFILL" && item.product.refillPriceCents != null
+                                ? item.product.refillPriceCents
+                                : item.product.priceCents) *
+                              (item.volumeMl / (item.product.formulas?.[0]?.baseVolumeMl ?? item.product.volumeMl ?? 100)),
+                            )
+                            : 0;
+
+                      return (
+                        <div className="cart-line" key={item.key}>
+                          <div className="cart-line-top">
+                            <div>
+                              <strong style={{ fontSize: "0.92rem" }}>{item.label}</strong>
+                              <div style={{ fontSize: "0.8rem", color: "var(--accent)", fontWeight: 600 }}>
+                                {formatMxn(lineUnitCents * item.quantity)}
+                              </div>
+                            </div>
+                            <div className="qty-stepper">
+                              <button type="button" onClick={() => updateCartQuantity(item, item.quantity - 1)}>−</button>
+                              <strong>{item.quantity}</strong>
+                              <button type="button" onClick={() => updateCartQuantity(item, item.quantity + 1)}>+</button>
+                            </div>
+                          </div>
+                          <div className="cart-line-meta">
+                            <span className={`pill ${item.serviceMode !== "WITH_CONTAINER" ? "pill-refill" : ""}`}>
+                              {item.serviceMode === "PURE_ESSENCE"
+                                ? "Pura esencia"
+                                : item.serviceMode === "REFILL"
+                                  ? "Rellenado"
+                                  : "Con envase"}
+                            </span>
+                            {item.kind === "PRODUCT" ? (
+                              <select
+                                value={item.volumeMl}
+                                onChange={(e) => {
+                                  const nextMl = Number(e.target.value);
+                                  setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
+                                }}
+                                style={{ padding: "2px 6px", borderRadius: 6, width: "auto" }}
+                              >
+                                {[15, 30, 50, 100, 120].map((ml) => (
+                                  <option key={ml} value={ml}>{ml} ml</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <small>{item.volumeMl} ml</small>
+                            )}
                           </div>
                         </div>
-                        <div className="cart-line-meta">
-                          <span className={`pill ${item.serviceMode !== "WITH_CONTAINER" ? "pill-refill" : ""}`}>
-                            {item.serviceMode === "PURE_ESSENCE"
-                              ? "Pura esencia (sin envase)"
-                              : item.serviceMode === "REFILL"
-                                ? "Sin envase (rellenado)"
-                                : "Con envase"}
-                          </span>
-                          {item.kind === "PRODUCT" ? (
-                            <select
-                              value={item.volumeMl}
-                              onChange={(e) => {
-                                const nextMl = Number(e.target.value);
-                                setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
-                              }}
-                              style={{ padding: "2px 6px", borderRadius: 6 }}
-                            >
-                              {[15, 30, 50, 100, 120].map((ml) => (
-                                <option key={ml} value={ml}>{ml} ml</option>
-                              ))}
-                            </select>
-                          ) : (
-                            <small>{item.volumeMl} ml</small>
-                          )}
-                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12, display: "grid", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--ink-muted)" }}>Promo / Desc.:</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <div style={{ display: "inline-flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
+                        <button
+                          type="button"
+                          onClick={() => setDiscountMode("PERCENT")}
+                          style={{
+                            border: 0,
+                            padding: "5px 10px",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                            background: discountMode === "PERCENT" ? "var(--indigo)" : "#fff",
+                            color: discountMode === "PERCENT" ? "#fff" : "var(--ink)",
+                          }}
+                        >
+                          %
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDiscountMode("AMOUNT")}
+                          style={{
+                            border: 0,
+                            padding: "5px 10px",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                            background: discountMode === "AMOUNT" ? "var(--indigo)" : "#fff",
+                            color: discountMode === "AMOUNT" ? "#fff" : "var(--ink)",
+                          }}
+                        >
+                          $
+                        </button>
                       </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={discountMode === "PERCENT" ? 100 : undefined}
+                        step="any"
+                        value={discountValue || ""}
+                        placeholder="0"
+                        onChange={(e) => setDiscountValue(Math.max(0, Number(e.target.value) || 0))}
+                        style={{ width: 78, padding: "5px 8px", textAlign: "right", fontWeight: 600 }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                    {[0, 5, 10, 15, 20].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`discount-chip ${discountMode === "PERCENT" && discountValue === pct ? "active" : ""}`}
+                        onClick={() => {
+                          setDiscountMode("PERCENT");
+                          setDiscountValue(pct);
+                        }}
+                      >
+                        {pct === 0 ? "0%" : `-${pct}%`}
+                      </button>
                     ))}
                   </div>
-                )}
 
-                <div className="totals-box">
-                  <div className="totals-row"><span>Subtotal</span><strong>{formatMxn(cartSummary.subtotal)}</strong></div>
-                  {cartSummary.discount > 0 && (
+                  <div className="totals-box">
+                    <div className="totals-row"><span>Subtotal</span><strong>{formatMxn(cartSummary.subtotal)}</strong></div>
                     <div className="totals-row" style={{ color: "var(--success)" }}>
                       <span>Descuento</span><strong>−{formatMxn(cartSummary.discount)}</strong>
                     </div>
-                  )}
-                  <div className="totals-row grand"><span>Total a cobrar</span><strong>{formatMxn(cartSummary.total)}</strong></div>
-                </div>
+                    <div className="totals-row" style={{ alignItems: "center" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: "0.86rem" }}>
+                        <input type="checkbox" checked={includeVat} onChange={(e) => setIncludeVat(e.target.checked)} />
+                        Agregar IVA (16%)
+                      </label>
+                      <span>{formatMxn(cartSummary.vatCents)}</span>
+                    </div>
+                    <div className="totals-row grand" style={{ color: "var(--gold-dark)" }}>
+                      <span>TOTAL A COBRAR</span>
+                      <strong style={{ color: "var(--ink)", fontSize: "1.35rem" }}>{formatMxn(cartSummary.total)}</strong>
+                    </div>
+                  </div>
 
-                {!hasOpenRegister ? (
-                  <button className="btn btn-primary" onClick={() => setTab("cashcut")}>
-                    Abrir caja para poder cobrar
-                  </button>
-                ) : (
-                  <button className="btn btn-primary" disabled={cart.length === 0} onClick={completeSale}>
-                    Cobrar en efectivo
-                  </button>
-                )}
+                  {!hasOpenRegister ? (
+                    <button type="button" className="btn btn-primary" style={{ padding: "13px 16px", fontSize: "0.95rem" }} onClick={() => setTab("cashcut")}>
+                      Abrir caja para poder cobrar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-indigo"
+                      style={{ padding: "13px 16px", fontSize: "0.95rem", letterSpacing: "0.04em" }}
+                      disabled={cart.length === 0}
+                      onClick={completeSale}
+                    >
+                      COBRAR Y EMITIR TICKET
+                    </button>
+                  )}
+                </div>
               </aside>
             </section>
 
