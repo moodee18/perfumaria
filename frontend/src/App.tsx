@@ -111,7 +111,7 @@ export function App() {
 
   // POS estado
   const [posView, setPosView] = useState<"essence" | "ready">("ready");
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraMode, setCameraMode] = useState<"BARCODE" | "QR" | null>(null);
   const [scannerValue, setScannerValue] = useState("");
   const [manualSearch, setManualSearch] = useState("");
   const [onlyInStock, setOnlyInStock] = useState(true);
@@ -727,13 +727,14 @@ export function App() {
           </div>
         )}
 
-        {cameraOpen && (
+        {cameraMode && (
           <CameraScannerModal
+            mode={cameraMode}
             onDetected={(code) => {
-              setCameraOpen(false);
+              setCameraMode(null);
               void processScannedCode(code);
             }}
-            onClose={() => setCameraOpen(false)}
+            onClose={() => setCameraMode(null)}
           />
         )}
 
@@ -763,23 +764,23 @@ export function App() {
                 <div className="scanner-bar">
                   <form className="scanner-input-wrap" onSubmit={handleScanSubmit}>
                     <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
-                      LECTOR DE CÓDIGO DE BARRAS O TARJETA
+                      LECTOR DE CÓDIGO DE BARRAS
                     </label>
                     <div style={{ display: "flex", gap: 6 }}>
                       <input
                         ref={scannerRef}
                         value={scannerValue}
                         onChange={(e) => setScannerValue(e.target.value)}
-                        placeholder="Escanea el código del perfume, esencia o tarjeta…"
+                        placeholder="Escanea el código de barras del perfume o esencia…"
                         autoComplete="off"
                       />
                       <button
                         type="button"
                         className="btn btn-gold"
                         style={{ whiteSpace: "nowrap" }}
-                        onClick={() => setCameraOpen(true)}
+                        onClick={() => setCameraMode("BARCODE")}
                       >
-                        Abrir cámara
+                        Escanear barras
                       </button>
                     </div>
                   </form>
@@ -940,10 +941,21 @@ export function App() {
                   style={{ display: "flex", gap: 6 }}
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (loyaltyQuickInput.trim()) {
-                      void processScannedCode(loyaltyQuickInput.trim());
-                      setLoyaltyQuickInput("");
+                    const q = loyaltyQuickInput.trim();
+                    if (!q) return;
+                    const lower = q.toLowerCase();
+                    const found = customers.find(
+                      (c) =>
+                        c.loyaltyCard?.qrToken.toLowerCase() === lower ||
+                        c.phone.replace(/\D+/g, "").includes(q.replace(/\D+/g, "") || "___") ||
+                        c.fullName.toLowerCase().includes(lower),
+                    );
+                    if (found?.loyaltyCard?.qrToken) {
+                      void processScannedCode(found.loyaltyCard.qrToken);
+                    } else {
+                      void processScannedCode(q);
                     }
+                    setLoyaltyQuickInput("");
                   }}
                 >
                   <input
@@ -956,7 +968,7 @@ export function App() {
                     type="button"
                     className="btn btn-indigo"
                     style={{ whiteSpace: "nowrap", padding: "8px 12px" }}
-                    onClick={() => setCameraOpen(true)}
+                    onClick={() => setCameraMode("QR")}
                   >
                     QR
                   </button>
@@ -964,8 +976,13 @@ export function App() {
 
                 {activeCard && (
                   <div style={{ padding: 10, borderRadius: 10, background: "#f8f0dc", border: "1px solid #e4cfa0", fontSize: "0.85rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong>{activeCard.customer.fullName}</strong>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <div>
+                        <strong>{activeCard.customer.fullName}</strong>{" "}
+                        <span className={`pill ${activeCard.cardType === "WHOLESALE" ? "pill-wholesale" : "pill-refill"}`}>
+                          {activeCard.cardType === "WHOLESALE" ? "Mayorista" : "Cliente frecuente"}
+                        </span>
+                      </div>
                       <button type="button" className="btn" style={{ padding: "2px 6px", fontSize: "0.75rem" }} onClick={() => setActiveCard(null)}>Quitar</button>
                     </div>
                     {activeCard.cardType === "RETAIL" ? (

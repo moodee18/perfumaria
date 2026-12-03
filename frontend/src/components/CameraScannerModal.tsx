@@ -2,9 +2,11 @@ import { useEffect, useId, useState } from "react";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 
 export function CameraScannerModal({
+  mode = "BARCODE",
   onDetected,
   onClose,
 }: {
+  mode?: "BARCODE" | "QR";
   onDetected: (code: string) => void;
   onClose: () => void;
 }) {
@@ -25,13 +27,16 @@ export function CameraScannerModal({
       try {
         scanner = new Html5Qrcode(regionId, {
           verbose: false,
-          formatsToSupport: [
-            Html5QrcodeSupportedFormats.QR_CODE,
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.UPC_A,
-          ],
+          formatsToSupport:
+            mode === "QR"
+              ? [Html5QrcodeSupportedFormats.QR_CODE]
+              : [
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.QR_CODE,
+              ],
         });
 
         const onSuccess = (decodedText: string) => {
@@ -79,7 +84,11 @@ export function CameraScannerModal({
         }
 
         if (active) {
-          setStatus("Apunta al código QR de la tarjeta o al código de barras…");
+          setStatus(
+            mode === "QR"
+              ? "Apunta al código QR de la tarjeta del cliente…"
+              : "Apunta al código de barras del perfume o esencia…",
+          );
         }
       } catch (err) {
         if (!active) return;
@@ -106,7 +115,7 @@ export function CameraScannerModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h2>Escanear con cámara</h2>
+          <h2>{mode === "QR" ? "Escanear QR de cliente" : "Escanear código de barras"}</h2>
           <button type="button" className="btn" onClick={onClose}>Cerrar</button>
         </div>
         {error ? (
