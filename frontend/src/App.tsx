@@ -24,7 +24,7 @@ import {
   WebOrderRecord,
 } from "./components/OperationsPanels";
 
-type Tab = "pos" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard" | "users";
+type Tab = "pos" | "returns" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard" | "users";
 
 type CartItem = {
   key: string;
@@ -88,6 +88,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("pos");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -604,6 +605,7 @@ export function App() {
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
           {([
             ["pos", "Caja y Ventas"],
+            ["returns", "Devoluciones"],
             ["cashcut", "Corte y Arqueo"],
             ["loyalty", "Clientes y Lealtad"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
@@ -646,9 +648,9 @@ export function App() {
         </div>
       </aside>
 
-      <main className="main-area">
+      <main className={`main-area ${tab === "pos" ? "pos-active" : ""}`}>
         <header className="topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <button
               type="button"
               className="mobile-menu-btn"
@@ -661,6 +663,7 @@ export function App() {
               <p className="eyebrow">PERFU MARÍA</p>
               <h1>
               {tab === "pos" && "Caja y Ventas"}
+              {tab === "returns" && "Devoluciones de Clientes"}
               {tab === "cashcut" && "Corte de caja y Arqueo"}
               {tab === "products" && "Productos y Precios"}
               {tab === "materials" && "Inventario de Esencias, Perfumes y Recetas"}
@@ -672,13 +675,24 @@ export function App() {
             </h1>
             </div>
           </div>
-          <button
-            className={`pill ${hasOpenRegister ? "pill-refill" : ""}`}
-            style={{ cursor: "pointer" }}
-            onClick={() => setTab("cashcut")}
-          >
-            {hasOpenRegister ? `Caja abierta · ${registerSummary.current?.openedByName}` : "Caja cerrada · Abrir turno"}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {tab === "pos" && (
+              <button
+                type="button"
+                className="btn btn-primary mobile-cart-btn"
+                onClick={() => setMobileCartOpen(true)}
+              >
+                🛒 {cart.reduce((s, i) => s + i.quantity, 0)}
+              </button>
+            )}
+            <button
+              className={`pill ${hasOpenRegister ? "pill-refill" : ""}`}
+              style={{ cursor: "pointer" }}
+              onClick={() => setTab("cashcut")}
+            >
+              {hasOpenRegister ? `Caja abierta · ${registerSummary.current?.openedByName}` : "Caja cerrada · Abrir turno"}
+            </button>
+          </div>
         </header>
 
         {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -714,8 +728,9 @@ export function App() {
         {/* ==================== CAJA Y VENTAS ==================== */}
         {tab === "pos" && (
           <>
+            {mobileCartOpen && <div className="sidebar-backdrop" onClick={() => setMobileCartOpen(false)} />}
             <section className="pos-grid">
-              <div className="card">
+              <div className="card pos-catalog-card">
                 <div className="scanner-bar">
                   <form className="scanner-input-wrap" onSubmit={handleScanSubmit}>
                     <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
@@ -858,7 +873,7 @@ export function App() {
                 )}
               </div>
 
-              <aside className="card cart-panel">
+              <aside className={`card cart-panel ${mobileCartOpen ? "is-open" : ""}`}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
                   <div>
                     <h2 style={{ fontSize: "1.05rem", letterSpacing: "0.04em", color: "var(--accent)" }}>ORDEN DE VENTA</h2>
@@ -880,6 +895,15 @@ export function App() {
                         Vaciar
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="mobile-close-btn"
+                      style={{ color: "var(--ink)", borderColor: "var(--border)" }}
+                      onClick={() => setMobileCartOpen(false)}
+                      aria-label="Cerrar orden"
+                    >
+                      ✕
+                    </button>
                   </div>
                 </div>
 
@@ -1114,14 +1138,17 @@ export function App() {
                 </div>
               </aside>
             </section>
-
-            <ReturnsPanel
-              sales={sales}
-              hasOpenRegister={hasOpenRegister}
-              onDone={async (msg) => { setNotice(msg); await loadAll(); }}
-              onError={setError}
-            />
           </>
+        )}
+
+        {/* ==================== DEVOLUCIONES ==================== */}
+        {tab === "returns" && (
+          <ReturnsPanel
+            sales={sales}
+            hasOpenRegister={hasOpenRegister}
+            onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+            onError={setError}
+          />
         )}
 
         {/* ==================== CORTE Y ARQUEO ==================== */}
@@ -1625,6 +1652,33 @@ export function App() {
           </section>
         )}
       </main>
+
+      <nav className="mobile-bottom-nav" aria-label="Navegación móvil">
+        {user.role !== "CASHIER" && (
+          <button type="button" className={tab === "dashboard" ? "active" : ""} onClick={() => setTab("dashboard")}>
+            <span>📊</span>
+            <small>Panel</small>
+          </button>
+        )}
+        <button type="button" className={tab === "pos" ? "active" : ""} onClick={() => setTab("pos")}>
+          <span>🛍️</span>
+          <small>POS</small>
+        </button>
+        {user.role !== "CASHIER" && (
+          <button type="button" className={tab === "products" ? "active" : ""} onClick={() => setTab("products")}>
+            <span>🧴</span>
+            <small>Catálogo</small>
+          </button>
+        )}
+        <button type="button" className={tab === "loyalty" ? "active" : ""} onClick={() => setTab("loyalty")}>
+          <span>💳</span>
+          <small>Lealtad</small>
+        </button>
+        <button type="button" onClick={() => setMobileMenuOpen(true)}>
+          <span>☰</span>
+          <small>Más</small>
+        </button>
+      </nav>
     </div>
   );
 }

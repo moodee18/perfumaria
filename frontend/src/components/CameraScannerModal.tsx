@@ -1,9 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-
-type DetectedBarcode = { rawValue?: string };
-type BarcodeDetectorLike = {
-  detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]>;
-};
+import { useEffect, useId, useState } from "react";
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 
 export function CameraScannerModal({
   onDetected,
@@ -12,82 +8,92 @@ export function CameraScannerModal({
   onDetected: (code: string) => void;
   onClose: () => void;
 }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const regionId = `qr-reader-${useId().replace(/:/g, "")}`;
   const [status, setStatus] = useState("Iniciando cámara…");
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    let stream: MediaStream | null = null;
-    let timer: number | undefined;
+    let scanner: Html5Qrcode | null = null;
 
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError("Tu navegador no permite abrir la cámara en este contexto.");
-        return;
-      }
-
-      const DetectorCtor = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike }).BarcodeDetector;
-      if (!DetectorCtor) {
-        setError("Este navegador no soporta lectura automática por cámara. Usa Chrome o Edge actualizado, o un lector USB.");
+        setError("Tu navegador no permite abrir la cámara en esta conexión. Asegúrate de entrar por https://.");
         return;
       }
 
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false,
+        scanner = new Html5Qrcode(regionId, {
+          verbose: false,
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.UPC_A,
+          ],
         });
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        const video = videoRef.current;
-        if (!video) return;
-        video.srcObject = stream;
-        await video.play();
-        setStatus("Apunta al código QR de la tarjeta o al código de barras…");
 
-        const detector = new DetectorCtor({ formats: ["qr_code", "ean_13", "code_128", "ean_8"] });
+        const onSuccess = (decodedText: string) => {
+          if (!active) return;
+          const raw = decodedText.trim();
+          if (!raw) return;
 
-        const tick = async () => {
-          if (!active || !videoRef.current) return;
+          // Si el QR contiene la URL completa (?card=QRP-...), extraer el token
+          let normalized = raw;
           try {
-            const results = await detector.detect(videoRef.current);
-            const raw = results[0]?.rawValue?.trim();
-            if (raw) {
-              // Si el QR contiene la URL completa (?card=QRP-...), extraer el token
-              let normalized = raw;
-              try {
-                const parsed = new URL(raw);
-                const cardParam = parsed.searchParams.get("card");
-                if (cardParam) normalized = cardParam;
-              } catch {
-                // No es URL, usar código directo
-              }
-              active = false;
-              stream?.getTracks().forEach((t) => t.stop());
-              onDetected(normalized);
-              return;
-            }
+            const parsed = new URL(raw);
+            const cardParam = parsed.searchParams.get("card");
+            if (cardParam) normalized = cardParam;
           } catch {
-            // Reintentar en el siguiente cuadro
+            // No es URL, usar código directo
           }
-          timer = window.setTimeout(tick, 220);
+
+          active = false;
+          void scanner
+            ?.stop()
+            .catch(() => undefined)
+            .finally(() => {
+              onDetected(normalized);
+            });
         };
-        timer = window.setTimeout(tick, 300);
-      } catch {
-        setError("No se pudo acceder a la cámara. Verifica el permiso de cámara en tu navegador.");
+
+        const config = { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1.333 };
+
+        try {
+          await scanner.start({ facingMode: "environment" }, config, onSuccess, () => undefined);
+        } catch {
+          // Respaldo para computadoras con cámara frontal / webcam única
+          const cams = await Html5Qrcode.getCameras();
+          if (!cams.length) {
+            throw new Error("No se encontró ninguna cámara conectada.");
+          }
+          await scanner.start(cams[0].id, config, onSuccess, () => undefined);
+        }
+
+        if (active) {
+          setStatus("Apunta al código QR de la tarjeta o al código de barras…");
+        }
+      } catch (err) {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : "";
+        setError(
+          msg
+            ? `No se pudo abrir la cámara (${msg}). Verifica el permiso de cámara en tu navegador.`
+            : "No se pudo abrir la cámara. Verifica el permiso de cámara en tu navegador.",
+        );
       }
     }
 
     void start();
+
     return () => {
       active = false;
-      if (timer) window.clearTimeout(timer);
-      stream?.getTracks().forEach((t) => t.stop());
+      if (scanner) {
+        void scanner.stop().catch(() => undefined);
+      }
     };
-  }, [onDetected]);
+  }, [onDetected, regionId]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -100,19 +106,16 @@ export function CameraScannerModal({
           <div className="alert alert-error">{error}</div>
         ) : (
           <>
-            <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", background: "#000", aspectRatio: "4 / 3" }}>
-              <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              <div
-                style={{
-                  position: "absolute",
-                  inset: "18%",
-                  border: "2px solid #d4af64",
-                  borderRadius: 10,
-                  boxShadow: "0 0 0 9999px rgba(0,0,0,0.32)",
-                  pointerEvents: "none",
-                }}
-              />
-            </div>
+            <div
+              id={regionId}
+              style={{
+                width: "100%",
+                borderRadius: 12,
+                overflow: "hidden",
+                background: "#000",
+                minHeight: 260,
+              }}
+            />
             <p style={{ margin: "10px 0 0", fontSize: "0.86rem", color: "var(--ink-muted)", textAlign: "center" }}>
               {status}
             </p>
