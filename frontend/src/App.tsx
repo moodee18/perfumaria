@@ -136,6 +136,8 @@ export function App() {
   const [selectedProdIds, setSelectedProdIds] = useState<string[]>([]);
   const [selectedMatIds, setSelectedMatIds] = useState<string[]>([]);
   const [printLabels, setPrintLabels] = useState<Array<{ title: string; subtitle: string; code: string; isEan13: boolean }>>([]);
+  const [selectedPrintCodes, setSelectedPrintCodes] = useState<string[]>([]);
+  const [barcodeSearch, setBarcodeSearch] = useState("");
   const [lastWhatsappUrl, setLastWhatsappUrl] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -498,14 +500,14 @@ export function App() {
         method: "POST",
         body: JSON.stringify({ ids }),
       });
-      setPrintLabels(
-        res.products.map((p) => ({
-          title: p.name,
-          subtitle: `${p.brand} · ${p.presentation}`,
-          code: p.barcode ?? "",
-          isEan13: true,
-        })),
-      );
+      const labels = res.products.map((p) => ({
+        title: p.name,
+        subtitle: `${p.brand} · ${p.presentation}`,
+        code: p.barcode ?? "",
+        isEan13: true,
+      }));
+      setPrintLabels(labels);
+      setSelectedPrintCodes(labels.map((l) => l.code));
       setSelectedProdIds([]);
       setNotice(`Se asignaron ${res.products.length} código(s) de barras.`);
       await loadAll();
@@ -522,14 +524,14 @@ export function App() {
         method: "POST",
         body: JSON.stringify({ ids }),
       });
-      setPrintLabels(
-        res.materials.map((m) => ({
-          title: m.name,
-          subtitle: `${materialTypeLabel(m.materialType)}`,
-          code: m.barcode ?? m.internalCode,
-          isEan13: false,
-        })),
-      );
+      const labels = res.materials.map((m) => ({
+        title: m.name,
+        subtitle: `${materialTypeLabel(m.materialType)}`,
+        code: m.barcode ?? m.internalCode,
+        isEan13: false,
+      }));
+      setPrintLabels(labels);
+      setSelectedPrintCodes(labels.map((l) => l.code));
       setSelectedMatIds([]);
       setNotice(`Se asignaron ${res.materials.length} código(s) a esencias e insumos.`);
       await loadAll();
@@ -1397,16 +1399,16 @@ export function App() {
                 </button>
                 <button
                   className="btn"
-                  onClick={() =>
-                    setPrintLabels(
-                      assignedProductBarcodes.map((p) => ({
-                        title: p.name,
-                        subtitle: `${p.brand} · ${p.presentation}`,
-                        code: p.barcode ?? "",
-                        isEan13: true,
-                      })),
-                    )
-                  }
+                  onClick={() => {
+                    const labels = assignedProductBarcodes.map((p) => ({
+                      title: p.name,
+                      subtitle: `${p.brand} · ${p.presentation}`,
+                      code: p.barcode ?? "",
+                      isEan13: true,
+                    }));
+                    setPrintLabels(labels);
+                    setSelectedPrintCodes(labels.map((l) => l.code));
+                  }}
                 >
                   Ver etiquetas ya asignadas ({assignedProductBarcodes.length})
                 </button>
@@ -1469,23 +1471,99 @@ export function App() {
                 </tbody>
               </table>
 
-              {printLabels.length > 0 && (
-                <div id="printable-labels" style={{ marginTop: 18 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <h3>Etiquetas listas para imprimir</h3>
-                    <button className="btn btn-primary" onClick={() => window.print()}>Imprimir etiquetas</button>
-                  </div>
-                  <div className="label-sheet">
-                    {printLabels.map((lbl, idx) => (
-                      <div className="barcode-label-card" key={`${lbl.code}-${idx}`}>
-                        <strong style={{ fontSize: "0.82rem" }}>{lbl.title}</strong>
-                        <div style={{ fontSize: "0.72rem", color: "var(--ink-muted)", marginBottom: 4 }}>{lbl.subtitle}</div>
-                        {lbl.isEan13 ? <Ean13Svg value={lbl.code} /> : <Code128LikeSvg value={lbl.code} />}
+              {printLabels.length > 0 && (() => {
+                const q = barcodeSearch.trim().toLowerCase();
+                const filteredLabels = q
+                  ? printLabels.filter(
+                    (lbl) =>
+                      lbl.title.toLowerCase().includes(q) ||
+                      lbl.subtitle.toLowerCase().includes(q) ||
+                      lbl.code.toLowerCase().includes(q),
+                  )
+                  : printLabels;
+                const selectedCount = printLabels.filter((l) => selectedPrintCodes.includes(l.code)).length;
+
+                return (
+                  <div id="printable-labels" style={{ marginTop: 18 }}>
+                    <div className="no-print" style={{ display: "grid", gap: 10, marginBottom: 12 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                        <h3>Etiquetas listas para imprimir ({selectedCount} seleccionadas)</h3>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setSelectedPrintCodes((cur) => Array.from(new Set([...cur, ...filteredLabels.map((l) => l.code)])))}
+                          >
+                            Seleccionar visibles ({filteredLabels.length})
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setSelectedPrintCodes([])}
+                          >
+                            Ninguna
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={selectedCount === 0}
+                            onClick={() => window.print()}
+                          >
+                            Imprimir seleccionadas ({selectedCount})
+                          </button>
+                        </div>
                       </div>
-                    ))}
+                      <input
+                        value={barcodeSearch}
+                        onChange={(e) => setBarcodeSearch(e.target.value)}
+                        placeholder="Buscar en tiempo real por nombre, marca o código de barras…"
+                        style={{ padding: "9px 12px", borderRadius: 8, border: "1.5px solid var(--gold)", background: "#fff" }}
+                      />
+                    </div>
+
+                    {filteredLabels.length === 0 ? (
+                      <p className="no-print" style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
+                        No se encontraron etiquetas para "{barcodeSearch}".
+                      </p>
+                    ) : (
+                      <div className="label-sheet">
+                        {filteredLabels.map((lbl, idx) => {
+                          const isChecked = selectedPrintCodes.includes(lbl.code);
+                          return (
+                            <div
+                              className={`barcode-label-card ${isChecked ? "" : "no-print"}`}
+                              key={`${lbl.code}-${idx}`}
+                              onClick={() =>
+                                setSelectedPrintCodes((cur) =>
+                                  cur.includes(lbl.code) ? cur.filter((c) => c !== lbl.code) : [...cur, lbl.code],
+                                )
+                              }
+                              style={{
+                                cursor: "pointer",
+                                borderColor: isChecked ? "var(--accent-blue)" : "var(--border)",
+                                background: isChecked ? "#fff" : "#f8f5ef",
+                                opacity: isChecked ? 1 : 0.55,
+                                position: "relative",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                className="no-print"
+                                checked={isChecked}
+                                onChange={() => undefined}
+                                style={{ position: "absolute", top: 8, right: 8, width: 16, height: 16, cursor: "pointer" }}
+                              />
+                              <strong style={{ fontSize: "0.82rem", paddingRight: 18 }}>{lbl.title}</strong>
+                              <div style={{ fontSize: "0.72rem", color: "var(--ink-muted)", marginBottom: 4 }}>{lbl.subtitle}</div>
+                              {lbl.isEan13 ? <Ean13Svg value={lbl.code} /> : <Code128LikeSvg value={lbl.code} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </section>
         )}
