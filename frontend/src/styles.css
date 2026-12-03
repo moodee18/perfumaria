@@ -1519,21 +1519,37 @@ html, body {
 }
 
 .barcode-svg {
-  min-height: 118px;
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  min-height: 76px;
+  margin: 0 auto;
 }
 
 @media print {
   .label-sheet {
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: 0.5cm !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 0.35cm !important;
+    align-items: flex-start !important;
   }
   .barcode-label-card {
-    padding: 0.45cm !important;
-    min-width: 7.4cm !important;
+    width: 4.6cm !important;
+    min-width: 4.6cm !important;
+    max-width: 4.6cm !important;
+    padding: 0.22cm 0.3cm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
   .barcode-svg {
-    width: 100% !important;
-    height: 3.3cm !important;
-    min-height: 3.3cm !important;
+    width: 4cm !important;
+    max-width: 4cm !important;
+    height: 1.95cm !important;
+    min-height: 1.95cm !important;
+    margin: 0 auto !important;
   }
 }
