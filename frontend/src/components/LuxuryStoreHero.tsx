@@ -167,29 +167,15 @@ export function LuxuryStoreHero({
   }, [standalone]);
 
   useEffect(() => {
-    if (!standalone) {
-      const timer = window.setInterval(() => {
-        setStepIndex((prev) => (prev + 1) % STORY_STEPS.length);
-      }, 5500);
-      return () => window.clearInterval(timer);
-    }
-
-    function onScroll() {
-      const el = stageRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const scrollable = el.offsetHeight - window.innerHeight;
-      if (scrollable <= 0) return;
-      const raw = Math.min(1, Math.max(0, -rect.top / scrollable));
-      setScrollProgress(raw);
-      const idx = Math.min(STORY_STEPS.length - 1, Math.floor(raw * STORY_STEPS.length));
-      setStepIndex(idx);
-    }
-
-    window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [standalone]);
+    const timer = window.setInterval(() => {
+      setStepIndex((prev) => {
+        const next = (prev + 1) % STORY_STEPS.length;
+        setScrollProgress(next / Math.max(1, STORY_STEPS.length - 1));
+        return next;
+      });
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const current = STORY_STEPS[stepIndex];
 
