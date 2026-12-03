@@ -603,9 +603,58 @@ if ($route === 'pos/sales' && $method === 'POST') {
             }
         }
 
-        $discount = max(0, min($subtotal, (int)($body['manualDiscountCents'] ?? 0)));
+        $loyaltyToken = trim((string)($body['loyaltyQrToken'] ?? ''));
+        $customerRow = null;
+        $cardRow = null;
+        if ($loyaltyToken !== '') {
+            $cst = $pdo->prepare('SELECT lc.cardType, lc.blocked, c.* FROM LoyaltyCard lc JOIN Customer c ON c.id = lc.customerId WHERE lc.qrToken = ? AND c.active = 1 LIMIT 1');
+            $cst->execute([$loyaltyToken]);
+            $foundCard = $cst->fetch();
+            if ($foundCard && !(int)$foundCard['blocked']) {
+                $customerRow = $foundCard;
+                $cardRow = $foundCard;
+            }
+        }
+
+        $pointsRedeemed = 0;
+        $loyaltyDiscount = 0;
+        if ($customerRow && strtoupper((string)$cardRow['cardType']) === 'RETAIL') {
+            $reqPts = max(0, (int)($body['pointsToRedeem'] ?? 0));
+            $availPts = max(0, (int)$customerRow['pointsBalance']);
+            $pointsRedeemed = min($reqPts, $availPts, (int)floor($subtotal / 100));
+            $loyaltyDiscount = $pointsRedeemed * 100;
+        }
+
+        $manualDiscount = max(0, (int)($body['manualDiscountCents'] ?? 0));
+        $discount = min($subtotal, $loyaltyDiscount + $manualDiscount);
         $taxCents = !empty($body['includeVat']) ? (int)round(($subtotal - $discount) * 0.16) : 0;
         $total = max(0, $subtotal - $discount + $taxCents);
+
+        $pointsEarned = 0;
+        $newPointsBalance = $customerRow ? (int)$customerRow['pointsBalance'] : 0;
+        $newLifetimeSpend = $customerRow ? (int)$customerRow['lifetimeSpendCents'] : 0;
+        $unlockedTier = null;
+
+        if ($customerRow) {
+            $prevSpend = (int)$customerRow['lifetimeSpendCents'];
+            $newLifetimeSpend = $prevSpend + $total;
+            if (strtoupper((string)$cardRow['cardType']) === 'RETAIL') {
+                $pointsEarned = (int)floor($total / 2000); // 1 punto por cada $20 MXN
+                $newPointsBalance = max(0, (int)$customerRow['pointsBalance'] - $pointsRedeemed) + $pointsEarned;
+            }
+            $pdo->prepare('UPDATE Customer SET pointsBalance = ?, lifetimeSpendCents = ? WHERE id = ?')
+                ->execute([$newPointsBalance, $newLifetimeSpend, $customerRow['id']]);
+
+            if (strtoupper((string)$cardRow['cardType']) === 'WHOLESALE') {
+                $tst = $pdo->prepare('SELECT name, discountPercent FROM WholesaleTier WHERE active = 1 AND minLifetimeSpendCents > ? AND minLifetimeSpendCents <= ? ORDER BY minLifetimeSpendCents DESC LIMIT 1');
+                $tst->execute([$prevSpend, $newLifetimeSpend]);
+                $tierHit = $tst->fetch();
+                if ($tierHit) {
+                    $unlockedTier = ['tier' => $tierHit['name'], 'discountPercent' => (float)$tierHit['discountPercent']];
+                }
+            }
+        }
+
         $pm = strtoupper((string)($body['paymentMethod'] ?? 'CASH'));
         $cashRec = (int)($body['cashReceivedCents'] ?? $total);
         if ($pm === 'CASH' && $cashRec < $total) $cashRec = $total;
@@ -614,15 +663,34 @@ if ($route === 'pos/sales' && $method === 'POST') {
         $transPaid = $pm === 'TRANSFER' ? $total : ($pm === 'MIXED' ? (int)($body['transferPaidCents'] ?? 0) : 0);
         $change = $pm === 'CASH' ? max(0, $cashRec - $total) : 0;
 
-        $pdo->prepare('INSERT INTO Sale (id, idempotencyKey, receiptNumber, cashierId, registerId, subtotalCents, discountCents, totalCents, paymentMethod, cashPaidCents, cardPaidCents, transferPaidCents, cashReceivedCents, changeGivenCents, pointsEarned, pointsRedeemed, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)')
-            ->execute([$saleId, (string)($body['idempotencyKey'] ?? uid()), $receiptNo, $actor['id'], $open['id'], $subtotal, $discount, $total, $pm, $cashPaid, $cardPaid, $transPaid, $cashRec, $change, nowIso()]);
+        $pdo->prepare('INSERT INTO Sale (id, idempotencyKey, receiptNumber, cashierId, customerId, registerId, subtotalCents, discountCents, totalCents, paymentMethod, cashPaidCents, cardPaidCents, transferPaidCents, cashReceivedCents, changeGivenCents, pointsEarned, pointsRedeemed, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$saleId, (string)($body['idempotencyKey'] ?? uid()), $receiptNo, $actor['id'], $customerRow ? $customerRow['id'] : null, $open['id'], $subtotal, $discount, $total, $pm, $cashPaid, $cardPaid, $transPaid, $cashRec, $change, $pointsEarned, $pointsRedeemed, nowIso()]);
 
         foreach ($preparedLines as $pl) {
             $pdo->prepare('INSERT INTO SaleLine (id, saleId, productId, itemLabel, quantity, unitPriceCents, lineTotalCents, returnedQuantity, serviceMode, volumeMl, essenceGramsUsed, perfumolGramsUsed, productionCostCents) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
                 ->execute([uid(), $saleId, $pl[0], $pl[1], $pl[2], $pl[3], $pl[4], $pl[5], $pl[6], $pl[7], $pl[8], $pl[9]]);
         }
         $pdo->commit();
-        jsonOut(['sale' => ['id' => $saleId, 'receiptNumber' => $receiptNo, 'totalCents' => $total, 'pointsEarned' => 0, 'paymentMethod' => $pm, 'changeGivenCents' => $change, 'createdAt' => nowIso()]], 201);
+        jsonOut([
+            'sale' => [
+                'id' => $saleId,
+                'receiptNumber' => $receiptNo,
+                'subtotalCents' => $subtotal,
+                'discountCents' => $discount,
+                'taxCents' => $taxCents,
+                'totalCents' => $total,
+                'pointsEarned' => $pointsEarned,
+                'pointsRedeemed' => $pointsRedeemed,
+                'newPointsBalance' => $newPointsBalance,
+                'newLifetimeSpendCents' => $newLifetimeSpend,
+                'customerName' => $customerRow ? $customerRow['fullName'] : null,
+                'paymentMethod' => $pm,
+                'cashReceivedCents' => $cashRec,
+                'changeGivenCents' => $change,
+                'createdAt' => nowIso(),
+            ],
+            'unlockedWholesaleBenefit' => $unlockedTier,
+        ], 201);
     } catch (Throwable $e) {
         $pdo->rollBack();
         jsonOut(['error' => $e->getMessage()], 409);

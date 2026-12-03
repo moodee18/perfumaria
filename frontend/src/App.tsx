@@ -114,8 +114,10 @@ export function App() {
   const [cameraMode, setCameraMode] = useState<"BARCODE" | "QR" | null>(null);
   const [scannerValue, setScannerValue] = useState("");
   const [manualSearch, setManualSearch] = useState("");
+  const [brandFilter, setBrandFilter] = useState("ALL");
   const [onlyInStock, setOnlyInStock] = useState(true);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [parkedOrders, setParkedOrders] = useState<Array<{ id: string; label: string; cart: CartItem[]; card: ScannedCard | null }>>([]);
   const [activeCard, setActiveCard] = useState<ScannedCard | null>(null);
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
   const [applyWholesale, setApplyWholesale] = useState(false);
@@ -123,6 +125,26 @@ export function App() {
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [includeVat, setIncludeVat] = useState(false);
   const [loyaltyQuickInput, setLoyaltyQuickInput] = useState("");
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "TRANSFER">("CASH");
+  const [cashReceivedInput, setCashReceivedInput] = useState("");
+  const [charging, setCharging] = useState(false);
+  const [lastReceipt, setLastReceipt] = useState<{
+    receiptNumber: number;
+    createdAt: string;
+    paymentMethod: string;
+    subtotalCents: number;
+    discountCents: number;
+    taxCents: number;
+    totalCents: number;
+    cashReceivedCents: number;
+    changeGivenCents: number;
+    customerName?: string | null;
+    pointsEarned: number;
+    newPointsBalance: number;
+    newLifetimeSpendCents: number;
+    items: Array<{ label: string; quantity: number; volumeMl: number; lineTotalCents: number }>;
+  } | null>(null);
   const scannerRef = useRef<HTMLInputElement>(null);
 
   // Edición directa de existencia de materias primas
@@ -430,9 +452,42 @@ export function App() {
   async function completeSale() {
     setError("");
     setNotice("");
+    setCharging(true);
+    const snapshotItems = cart.map((i) => {
+      const unit =
+        i.kind === "ESSENCE"
+          ? (i.unitPriceCents ?? 0)
+          : i.product
+            ? Math.round(
+              (i.serviceMode === "REFILL" && i.product.refillPriceCents != null
+                ? i.product.refillPriceCents
+                : i.product.priceCents) *
+              (i.volumeMl / (i.product.formulas?.[0]?.baseVolumeMl ?? i.product.volumeMl ?? 100)),
+            )
+            : 0;
+      return { label: i.label, quantity: i.quantity, volumeMl: i.volumeMl, lineTotalCents: unit * i.quantity };
+    });
+    const receivedCents =
+      paymentMethod === "CASH"
+        ? Math.max(cartSummary.total, Math.round((Number(cashReceivedInput) || cartSummary.total / 100) * 100))
+        : cartSummary.total;
     try {
       const res = await apiJson<{
-        sale: { receiptNumber: number; totalCents: number; pointsEarned: number };
+        sale: {
+          receiptNumber: number;
+          createdAt?: string;
+          subtotalCents?: number;
+          discountCents?: number;
+          taxCents?: number;
+          totalCents: number;
+          pointsEarned: number;
+          newPointsBalance?: number;
+          newLifetimeSpendCents?: number;
+          customerName?: string | null;
+          paymentMethod?: string;
+          cashReceivedCents?: number;
+          changeGivenCents?: number;
+        };
         unlockedWholesaleBenefit?: { tier: string; discountPercent: number } | null;
       }>("/api/pos/sales", {
         method: "POST",
@@ -464,24 +519,49 @@ export function App() {
           applyWholesaleBenefit: applyWholesale,
           manualDiscountCents: cartSummary.manualDiscountCents,
           includeVat,
+          paymentMethod,
+          cashReceivedCents: receivedCents,
         }),
       });
 
       const extra = res.unlockedWholesaleBenefit
-        ? ` ¡El cliente alcanzó nivel ${res.unlockedWholesaleBenefit.tier} y ganó ${res.unlockedWholesaleBenefit.discountPercent}% de descuento para su siguiente compra!`
+        ? ` ¡Nivel ${res.unlockedWholesaleBenefit.tier} desbloqueado (${res.unlockedWholesaleBenefit.discountPercent}%)!`
         : res.sale.pointsEarned > 0
-          ? ` (+${res.sale.pointsEarned} puntos acumulados)`
-          : "";
+          ? ` (+${res.sale.pointsEarned} pts acreditados)`
+          : res.sale.customerName
+            ? ` (compra sumada a ${res.sale.customerName})`
+            : "";
 
       setNotice(`Venta #${res.sale.receiptNumber} cobrada por ${formatMxn(res.sale.totalCents)}.${extra}`);
+      setLastReceipt({
+        receiptNumber: res.sale.receiptNumber,
+        createdAt: res.sale.createdAt ?? new Date().toISOString(),
+        paymentMethod: res.sale.paymentMethod ?? paymentMethod,
+        subtotalCents: res.sale.subtotalCents ?? cartSummary.subtotal,
+        discountCents: res.sale.discountCents ?? cartSummary.discount,
+        taxCents: res.sale.taxCents ?? cartSummary.vatCents,
+        totalCents: res.sale.totalCents,
+        cashReceivedCents: res.sale.cashReceivedCents ?? receivedCents,
+        changeGivenCents: res.sale.changeGivenCents ?? Math.max(0, receivedCents - res.sale.totalCents),
+        customerName: res.sale.customerName ?? activeCard?.customer.fullName ?? null,
+        pointsEarned: res.sale.pointsEarned ?? 0,
+        newPointsBalance: res.sale.newPointsBalance ?? 0,
+        newLifetimeSpendCents: res.sale.newLifetimeSpendCents ?? 0,
+        items: snapshotItems,
+      });
+      setCheckoutOpen(false);
+      setMobileCartOpen(false);
       setCart([]);
       setActiveCard(null);
       setPointsToRedeem(0);
       setDiscountValue(0);
       setIncludeVat(false);
+      setCashReceivedInput("");
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo completar la venta.");
+    } finally {
+      setCharging(false);
     }
   }
 
@@ -592,7 +672,10 @@ export function App() {
   const hasOpenRegister = Boolean(registerSummary.current);
   const canEditStock = ["ADMIN", "MANAGER", "WAREHOUSE", "FORMULATOR"].includes(user.role);
 
+  const brands = Array.from(new Set(products.map((p) => p.brand))).sort();
+
   const visibleProducts = products.filter((p) => {
+    if (brandFilter !== "ALL" && p.brand !== brandFilter) return false;
     const q = manualSearch.trim().toLowerCase();
     const matchesSearch = !q || [p.name, p.brand, p.fragrance, p.sku, p.barcode ?? ""].some((v) => v.toLowerCase().includes(q));
     if (!matchesSearch) return false;
@@ -741,6 +824,140 @@ export function App() {
           />
         )}
 
+        {checkoutOpen && (
+          <div className="modal-backdrop" onClick={() => !charging && setCheckoutOpen(false)}>
+            <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <h2 style={{ color: "var(--accent)" }}>Cobrar venta</h2>
+                <button type="button" className="btn" onClick={() => setCheckoutOpen(false)} disabled={charging}>Cancelar</button>
+              </div>
+              <div style={{ padding: 12, borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", marginBottom: 14, textAlign: "center" }}>
+                <small style={{ color: "var(--ink-muted)" }}>TOTAL A COBRAR</small>
+                <div style={{ fontSize: "1.9rem", fontWeight: 700, color: "var(--ink)" }}>{formatMxn(cartSummary.total)}</div>
+                {activeCard && (
+                  <small style={{ color: "var(--success)", display: "block", marginTop: 4 }}>
+                    Cliente: <strong>{activeCard.customer.fullName}</strong> ({activeCard.cardType === "WHOLESALE" ? "Mayorista" : "Cliente frecuente"})
+                  </small>
+                )}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 14 }}>
+                {([
+                  ["CASH", "Efectivo"],
+                  ["CARD", "Tarjeta"],
+                  ["TRANSFER", "Transferencia"],
+                ] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`btn ${paymentMethod === m ? "btn-primary" : ""}`}
+                    onClick={() => setPaymentMethod(m)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {paymentMethod === "CASH" && (() => {
+                const recCents = Math.round((Number(cashReceivedInput) || 0) * 100);
+                const changeCents = Math.max(0, recCents - cartSummary.total);
+                return (
+                  <div style={{ display: "grid", gap: 10, marginBottom: 14 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: "0.86rem", fontWeight: 600 }}>
+                      Efectivo recibido ($)
+                      <input
+                        type="number"
+                        step="0.50"
+                        min={0}
+                        value={cashReceivedInput}
+                        onChange={(e) => setCashReceivedInput(e.target.value)}
+                        style={{ padding: "10px 12px", fontSize: "1.1rem", fontWeight: 700 }}
+                        autoFocus
+                      />
+                    </label>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button type="button" className="discount-chip" onClick={() => setCashReceivedInput((cartSummary.total / 100).toFixed(2))}>Exacto</button>
+                      {[100, 200, 500, 1000, 2000].map((bill) => (
+                        <button key={bill} type="button" className="discount-chip" onClick={() => setCashReceivedInput(String(bill))}>
+                          ${bill}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", borderRadius: 8, background: "#e8f5ee", color: "var(--success)", fontWeight: 700 }}>
+                      <span>Cambio a entregar</span>
+                      <span>{formatMxn(changeCents)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <button
+                type="button"
+                className="btn btn-indigo"
+                style={{ width: "100%", padding: "13px 16px", fontSize: "1rem" }}
+                disabled={charging}
+                onClick={completeSale}
+              >
+                {charging ? "Procesando venta…" : "Confirmar cobro y emitir ticket"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lastReceipt && (
+          <div className="modal-backdrop" onClick={() => setLastReceipt(null)}>
+            <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
+              <div style={{ textAlign: "center", borderBottom: "1px dashed var(--border)", paddingBottom: 10, marginBottom: 10 }}>
+                <img src="/images/logo-perfumaria.png" alt="Perfu María" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--gold)", marginBottom: 4 }} />
+                <h2 style={{ fontSize: "1.15rem" }}>Perfu María</h2>
+                <small style={{ color: "var(--ink-muted)" }}>
+                  Ticket #{lastReceipt.receiptNumber} · {new Date(lastReceipt.createdAt).toLocaleString("es-MX")}
+                </small>
+              </div>
+              <div style={{ display: "grid", gap: 6, fontSize: "0.86rem", marginBottom: 10 }}>
+                {lastReceipt.items.map((it, idx) => (
+                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span>{it.quantity}× {it.label} ({it.volumeMl} ml)</span>
+                    <strong>{formatMxn(it.lineTotalCents)}</strong>
+                  </div>
+                ))}
+              </div>
+              <div style={{ borderTop: "1px dashed var(--border)", paddingTop: 8, display: "grid", gap: 4, fontSize: "0.88rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><span>{formatMxn(lastReceipt.subtotalCents)}</span></div>
+                {lastReceipt.discountCents > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--success)" }}><span>Descuento</span><span>−{formatMxn(lastReceipt.discountCents)}</span></div>
+                )}
+                {lastReceipt.taxCents > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>IVA (16%)</span><span>{formatMxn(lastReceipt.taxCents)}</span></div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.1rem", fontWeight: 700, marginTop: 4 }}>
+                  <span>TOTAL</span><span>{formatMxn(lastReceipt.totalCents)}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink-muted)", fontSize: "0.82rem" }}>
+                  <span>Método: {lastReceipt.paymentMethod === "CASH" ? "Efectivo" : lastReceipt.paymentMethod === "CARD" ? "Tarjeta" : "Transferencia"}</span>
+                  {lastReceipt.changeGivenCents > 0 && <span>Cambio: {formatMxn(lastReceipt.changeGivenCents)}</span>}
+                </div>
+                {lastReceipt.customerName && (
+                  <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: "#f8f0dc", fontSize: "0.82rem", textAlign: "center" }}>
+                    <strong>{lastReceipt.customerName}</strong>
+                    {lastReceipt.pointsEarned > 0
+                      ? <div>+{lastReceipt.pointsEarned} pts · Saldo actual: <strong>{lastReceipt.newPointsBalance} pts</strong></div>
+                      : <div>Acumulado actualizado: <strong>{formatMxn(lastReceipt.newLifetimeSpendCents)}</strong></div>}
+                  </div>
+                )}
+              </div>
+              <div className="no-print" style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => window.print()}>
+                  Imprimir ticket
+                </button>
+                <button type="button" className="btn" onClick={() => setLastReceipt(null)}>
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showHelp && (
           <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
             <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
@@ -823,6 +1040,29 @@ export function App() {
                     </label>
                   )}
                 </div>
+
+                {posView === "ready" && brands.length > 1 && (
+                  <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className={`discount-chip ${brandFilter === "ALL" ? "active" : ""}`}
+                      onClick={() => setBrandFilter("ALL")}
+                    >
+                      Todos ({products.length})
+                    </button>
+                    {brands.map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        className={`discount-chip ${brandFilter === b ? "active" : ""}`}
+                        style={{ whiteSpace: "nowrap" }}
+                        onClick={() => setBrandFilter(b)}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {posView === "essence" ? (
                   <EssenceBuilderPos
@@ -915,18 +1155,34 @@ export function App() {
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span className="pill">{cart.reduce((s, i) => s + i.quantity, 0)} art.</span>
                     {cart.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ padding: "5px 9px", fontSize: "0.78rem", color: "var(--danger)" }}
-                        onClick={() => {
-                          setCart([]);
-                          setDiscountValue(0);
-                          setIncludeVat(false);
-                        }}
-                      >
-                        Vaciar
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: "5px 9px", fontSize: "0.78rem" }}
+                          onClick={() => {
+                            const label = activeCard?.customer.fullName || `Orden #${parkedOrders.length + 1}`;
+                            setParkedOrders((prev) => [...prev, { id: crypto.randomUUID(), label, cart, card: activeCard }]);
+                            setCart([]);
+                            setActiveCard(null);
+                            setNotice(`Orden "${label}" puesta en espera.`);
+                          }}
+                        >
+                          Pausar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: "5px 9px", fontSize: "0.78rem", color: "var(--danger)" }}
+                          onClick={() => {
+                            setCart([]);
+                            setDiscountValue(0);
+                            setIncludeVat(false);
+                          }}
+                        >
+                          Vaciar
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -939,6 +1195,27 @@ export function App() {
                     </button>
                   </div>
                 </div>
+
+                {parkedOrders.length > 0 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "6px 8px", borderRadius: 8, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                    <small style={{ color: "var(--ink-muted)", alignSelf: "center" }}>En espera:</small>
+                    {parkedOrders.map((po) => (
+                      <button
+                        key={po.id}
+                        type="button"
+                        className="discount-chip"
+                        onClick={() => {
+                          setCart(po.cart);
+                          setActiveCard(po.card);
+                          setParkedOrders((prev) => prev.filter((x) => x.id !== po.id));
+                          setNotice(`Orden "${po.label}" retomada.`);
+                        }}
+                      >
+                        ▶ {po.label} ({po.cart.reduce((s, i) => s + i.quantity, 0)})
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 <form
                   style={{ display: "flex", gap: 6 }}
@@ -1179,7 +1456,11 @@ export function App() {
                       className="btn btn-indigo"
                       style={{ padding: "13px 16px", fontSize: "0.95rem", letterSpacing: "0.04em" }}
                       disabled={cart.length === 0}
-                      onClick={completeSale}
+                      onClick={() => {
+                        setPaymentMethod("CASH");
+                        setCashReceivedInput((cartSummary.total / 100).toFixed(2));
+                        setCheckoutOpen(true);
+                      }}
                     >
                       COBRAR Y EMITIR TICKET
                     </button>
