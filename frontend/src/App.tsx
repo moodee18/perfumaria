@@ -735,6 +735,14 @@ export function App() {
         <div className="sidebar-footer">
           <strong>{user.name}</strong>
           <span style={{ color: "#b59148" }}>{roleLabel(user.role)}</span>
+          <button
+            className="btn"
+            onClick={() => {
+              window.location.href = `${window.location.pathname}?r=${Date.now()}`;
+            }}
+          >
+            🔄 Recargar app
+          </button>
           <button className="btn" onClick={() => setShowHelp((v) => !v)}>Ayuda rápida</button>
           <button className="btn" onClick={handleLogout}>Salir</button>
         </div>
