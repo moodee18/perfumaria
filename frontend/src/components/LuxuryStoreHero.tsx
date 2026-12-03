@@ -97,6 +97,7 @@ export function LuxuryStoreHero({
   }
 
   const [cardConfig, setCardConfig] = useState<Record<string, { concentration: ConcentrationType; volumeMl: number }>>({});
+  const [storeBrandFilter, setStoreBrandFilter] = useState("ALL");
 
   function getCardOption(p: Product) {
     const existing = cardConfig[p.id];
@@ -342,74 +343,121 @@ export function LuxuryStoreHero({
                 </div>
               </div>
 
-              <div id="perfumes-strip" className="perfumes-horizontal-strip">
-                {publicProducts.filter((p) => p.stockOnHand > 0).map((p) => {
-                  const opt = getCardOption(p);
-                  const allowedVols = getVolumesForConcentration(opt.concentration);
-                  const currentMl = allowedVols.includes(opt.volumeMl) ? opt.volumeMl : allowedVols[0];
-                  const livePrice = getOfficialPriceCents(opt.concentration, currentMl, false);
+              {(() => {
+                const inStock = publicProducts.filter((p) => p.stockOnHand > 0);
+                const storeBrands = Array.from(new Set(inStock.map((p) => p.brand))).sort();
+                const filteredStore = storeBrandFilter === "ALL" ? inStock : inStock.filter((p) => p.brand === storeBrandFilter);
 
-                  return (
-                    <article className="brand-perfume-card" key={p.id}>
-                      <div className="brand-perfume-img-wrap">
-                        {p.imageUrl ? (
-                          <img src={p.imageUrl} alt={p.name} loading="lazy" />
-                        ) : (
-                          <div className="perfume-monogram"><strong>{p.brand.slice(0, 1)}</strong><span>{currentMl} ml</span></div>
-                        )}
-                        <span className="brand-perfume-size">
-                          {currentMl} ml · {opt.concentration === "ELIXIR" ? "Elixir 45-50%" : "Perfume 30%"}
-                        </span>
-                      </div>
-                      <div className="brand-perfume-body">
-                        <h3 className="brand-perfume-title">{p.name}</h3>
-                        <div className="brand-perfume-price">{formatMxn(livePrice)}</div>
-                        <small className="brand-perfume-brand">{p.brand} · {p.fragrance}</small>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
-                          <select
-                            aria-label="Concentración"
-                            value={opt.concentration}
-                            onChange={(e) => {
-                              const nextConc = e.target.value as ConcentrationType;
-                              const nextVols = getVolumesForConcentration(nextConc);
-                              const nextMl = nextVols.includes(currentMl) ? currentMl : nextVols[0];
-                              setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: nextConc, volumeMl: nextMl } }));
-                            }}
-                            style={{ padding: "5px 6px", borderRadius: 7, border: "1px solid #d9cbb6", fontSize: "0.75rem", background: "#fff", color: "#181411" }}
-                          >
-                            <option value="PERFUME">Perfume 30%</option>
-                            <option value="ELIXIR">Elixir 45-50%</option>
-                          </select>
-                          <select
-                            aria-label="Tamaño"
-                            value={currentMl}
-                            onChange={(e) => {
-                              const nextMl = Number(e.target.value);
-                              setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: opt.concentration, volumeMl: nextMl } }));
-                            }}
-                            style={{ padding: "5px 6px", borderRadius: 7, border: "1px solid #d9cbb6", fontSize: "0.75rem", background: "#fff", color: "#181411" }}
-                          >
-                            {allowedVols.map((ml) => (
-                              <option key={ml} value={ml}>
-                                {ml} ml · {formatMxn(getOfficialPriceCents(opt.concentration, ml, false))}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <small className="brand-perfume-shipping" style={{ marginTop: 6 }}>Con envase · Envío a todo México</small>
+                return (
+                  <>
+                    {storeBrands.length > 1 && (
+                      <div className="luxury-brand-pills">
                         <button
                           type="button"
-                          className="btn btn-primary"
-                          style={{ marginTop: 8, width: "100%" }}
-                          onClick={() => addToBag(p, opt.concentration, currentMl)}
+                          className={`luxury-brand-pill ${storeBrandFilter === "ALL" ? "active" : ""}`}
+                          onClick={() => setStoreBrandFilter("ALL")}
                         >
-                          Agregar al carrito
+                          Toda la colección ({inStock.length})
                         </button>
+                        {storeBrands.map((b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            className={`luxury-brand-pill ${storeBrandFilter === b ? "active" : ""}`}
+                            onClick={() => setStoreBrandFilter(b)}
+                          >
+                            {b}
+                          </button>
+                        ))}
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
+                    )}
+
+                    <div id="perfumes-strip" className="perfumes-horizontal-strip">
+                      {filteredStore.map((p) => {
+                        const opt = getCardOption(p);
+                        const allowedVols = getVolumesForConcentration(opt.concentration);
+                        const currentMl = allowedVols.includes(opt.volumeMl) ? opt.volumeMl : allowedVols[0];
+                        const livePrice = getOfficialPriceCents(opt.concentration, currentMl, false);
+                        const isElixir = opt.concentration === "ELIXIR";
+
+                        return (
+                          <article className="boutique-perfume-card" key={p.id}>
+                            <div className="boutique-img-stage">
+                              {p.imageUrl ? (
+                                <img src={p.imageUrl} alt={p.name} loading="lazy" />
+                              ) : (
+                                <div className="perfume-monogram"><strong>{p.brand.slice(0, 1)}</strong><span>{currentMl} ml</span></div>
+                              )}
+                              <span className={`boutique-badge ${isElixir ? "is-elixir" : ""}`}>
+                                {isElixir ? "Elixir · 12–18 hrs" : "Perfume · 6–8 hrs"}
+                              </span>
+                            </div>
+
+                            <div className="boutique-card-body">
+                              <div className="boutique-brand-eyebrow">{p.brand} · {p.fragrance}</div>
+                              <h3 className="boutique-title">{p.name}</h3>
+
+                              <div className="boutique-price-row">
+                                <span className="boutique-price">{formatMxn(livePrice)}</span>
+                                <span className="boutique-ml-tag">{currentMl} ml · Con envase</span>
+                              </div>
+
+                              <div className="boutique-conc-toggle" role="group" aria-label="Concentración">
+                                <button
+                                  type="button"
+                                  className={!isElixir ? "active" : ""}
+                                  onClick={() => {
+                                    const nextVols = getVolumesForConcentration("PERFUME");
+                                    const nextMl = nextVols.includes(currentMl) ? currentMl : 100;
+                                    setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: "PERFUME", volumeMl: nextMl } }));
+                                  }}
+                                >
+                                  Perfume 30%
+                                </button>
+                                <button
+                                  type="button"
+                                  className={isElixir ? "active" : ""}
+                                  onClick={() => {
+                                    const nextVols = getVolumesForConcentration("ELIXIR");
+                                    const nextMl = nextVols.includes(currentMl) ? currentMl : 100;
+                                    setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: "ELIXIR", volumeMl: nextMl } }));
+                                  }}
+                                >
+                                  Elixir 45–50%
+                                </button>
+                              </div>
+
+                              <div className="boutique-size-grid" role="group" aria-label="Tamaño en mililitros">
+                                {allowedVols.map((ml) => (
+                                  <button
+                                    key={ml}
+                                    type="button"
+                                    className={`boutique-size-pill ${currentMl === ml ? "active" : ""}`}
+                                    onClick={() => setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: opt.concentration, volumeMl: ml } }))}
+                                  >
+                                    {ml} ml
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="boutique-card-footer">
+                                <small className="boutique-shipping">Envase incluido · Envío a todo México</small>
+                                <button
+                                  type="button"
+                                  className="boutique-add-btn"
+                                  onClick={() => addToBag(p, opt.concentration, currentMl)}
+                                >
+                                  Agregar al carrito · {formatMxn(livePrice)}
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </section>
 
