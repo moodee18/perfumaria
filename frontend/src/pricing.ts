@@ -17,6 +17,23 @@ export const ELIXIR_PRICES_CENTS: Record<number, number> = {
   120: 55000, // $550
 };
 
+export const PERFUME_REFILL_PRICES_CENTS: Record<number, number> = {
+  5: 8500,    // $85
+  10: 10500,  // $105
+  30: 19500,  // $195
+  60: 26500,  // $265
+  100: 35000, // $350
+  120: 39000, // $390
+};
+
+export const ELIXIR_REFILL_PRICES_CENTS: Record<number, number> = {
+  10: 13500,  // $135
+  30: 26500,  // $265
+  60: 34500,  // $345
+  100: 45500, // $455
+  120: 52000, // $520
+};
+
 export const PERFUME_VOLUMES = [5, 10, 30, 60, 100, 120] as const;
 export const ELIXIR_VOLUMES = [10, 30, 60, 100, 120] as const;
 
@@ -33,9 +50,10 @@ export function getOfficialPriceCents(
   volumeMl: number,
   isRefill = false,
 ): number {
+  if (isRefill) {
+    const refillTable = concentration === "ELIXIR" ? ELIXIR_REFILL_PRICES_CENTS : PERFUME_REFILL_PRICES_CENTS;
+    return refillTable[volumeMl] ?? (concentration === "ELIXIR" ? 45500 : 35000);
+  }
   const table = concentration === "ELIXIR" ? ELIXIR_PRICES_CENTS : PERFUME_PRICES_CENTS;
-  const base = table[volumeMl] ?? (concentration === "ELIXIR" ? 49000 : 38500);
-  if (!isRefill) return base;
-  const bottleDiscount = volumeMl <= 10 ? 2500 : volumeMl <= 60 ? 3500 : 4500;
-  return Math.max(5000, base - bottleDiscount);
+  return table[volumeMl] ?? (concentration === "ELIXIR" ? 49000 : 38500);
 }
