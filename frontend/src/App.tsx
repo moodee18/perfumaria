@@ -1464,6 +1464,19 @@ export function App() {
                             {item.kind === "PRODUCT" ? (
                               <>
                                 <select
+                                  value={item.serviceMode === "REFILL" ? "REFILL" : "WITH_CONTAINER"}
+                                  onChange={(e) => {
+                                    const nextMode = e.target.value as "WITH_CONTAINER" | "REFILL";
+                                    setCart((prev) =>
+                                      prev.map((c) => (c.key === item.key ? { ...c, serviceMode: nextMode } : c)),
+                                    );
+                                  }}
+                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.76rem", fontWeight: 600 }}
+                                >
+                                  <option value="WITH_CONTAINER">Con envase</option>
+                                  <option value="REFILL">Rellenado</option>
+                                </select>
+                                <select
                                   value={conc}
                                   onChange={(e) => {
                                     const nextConc = e.target.value as ConcentrationType;
@@ -1473,7 +1486,7 @@ export function App() {
                                       prev.map((c) => (c.key === item.key ? { ...c, concentration: nextConc, volumeMl: nextMl } : c)),
                                     );
                                   }}
-                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.78rem", fontWeight: 600 }}
+                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.76rem", fontWeight: 600 }}
                                 >
                                   <option value="PERFUME">Perfume (30%)</option>
                                   <option value="ELIXIR">Elixir (45-50%)</option>
@@ -1484,7 +1497,7 @@ export function App() {
                                     const nextMl = Number(e.target.value);
                                     setCart((prev) => prev.map((c) => (c.key === item.key ? { ...c, volumeMl: nextMl } : c)));
                                   }}
-                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.78rem" }}
+                                  style={{ padding: "2px 6px", borderRadius: 6, width: "auto", fontSize: "0.76rem" }}
                                 >
                                   {allowedVols.map((ml) => (
                                     <option key={ml} value={ml}>
