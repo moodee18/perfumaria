@@ -1232,19 +1232,6 @@ export function App() {
                                   Agotado
                                 </span>
                               )}
-                              {product.allowsRefill && availRefill > 0 && (
-                                <button
-                                  type="button"
-                                  className="btn btn-gold"
-                                  style={{ padding: "3px 8px", fontSize: "0.74rem" }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    addToCart(product, "REFILL");
-                                  }}
-                                >
-                                  + Rellenar
-                                </button>
-                              )}
                             </div>
                             {formula && (
                               <small style={{ color: "var(--gold-dark)", display: "block", marginTop: 6 }}>
@@ -1254,11 +1241,6 @@ export function App() {
                           </div>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: "auto" }}>
                             <strong style={{ color: "var(--accent)", fontSize: "1.05rem" }}>{formatMxn(product.priceCents)}</strong>
-                            {product.allowsRefill && (
-                              <small style={{ color: "var(--success)" }}>
-                                Rellenado: {formatMxn(product.refillPriceCents ?? product.priceCents)}
-                              </small>
-                            )}
                           </div>
                         </article>
                       );
