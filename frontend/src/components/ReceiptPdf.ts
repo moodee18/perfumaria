@@ -43,8 +43,8 @@ export async function buildReceiptPdf(receipt: ReceiptData): Promise<jsPDF> {
         ? "Tarjeta"
         : "Transferencia";
 
-  // Formato ticket térmico 80mm con altura dinámica
-  const estimatedH = Math.max(150, 98 + receipt.items.length * 10 + (receipt.customerName ? 22 : 0));
+  // Formato ticket térmico 80mm con altura exacta calculada al contenido
+  const estimatedH = Math.max(90, 82 + receipt.items.length * 10 + (receipt.customerName ? 20 : 0));
   const doc = new jsPDF({ unit: "mm", format: [80, estimatedH] });
 
   // Encabezado vino borgoña
@@ -163,6 +163,9 @@ export async function buildReceiptPdf(receipt: ReceiptData): Promise<jsPDF> {
   doc.setFont("times", "italic");
   doc.setFontSize(8);
   doc.text("Gracias por elegir tu aroma con Perfu María", 40, y + 3, { align: "center" });
+
+  // Ajustar altura final exacta al contenido (sin espacio en blanco sobrante)
+  doc.internal.pageSize.height = Math.ceil(y + 9);
 
   return doc;
 }
