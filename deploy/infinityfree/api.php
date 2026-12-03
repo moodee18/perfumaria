@@ -771,6 +771,32 @@ if ($route === 'pos/sales' && $method === 'POST') {
     }
 }
 
+if ($route === 'documents/upload' && $method === 'POST') {
+    requireAuth($pdo);
+    $b64 = (string)($body['pdfBase64'] ?? '');
+    $prefix = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($body['prefix'] ?? 'TKT'));
+    if ($b64 === '') jsonOut(['error' => 'PDF vacío.'], 400);
+    $bin = base64_decode($b64, true);
+    if ($bin === false || strlen($bin) < 100) jsonOut(['error' => 'PDF inválido.'], 400);
+    $dir = __DIR__ . '/private_data/tickets';
+    if (!is_dir($dir)) mkdir($dir, 0755, true);
+    $fname = $prefix . '_' . bin2hex(random_bytes(5)) . '.pdf';
+    file_put_contents($dir . '/' . $fname, $bin);
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'perfumaria.gt.tc';
+    jsonOut(['url' => "{$scheme}://{$host}/api/documents/view/{$fname}", 'filename' => $fname], 201);
+}
+
+if (preg_match('#^documents/view/([A-Za-z0-9_-]+\.pdf)$#', $route, $m) && $method === 'GET') {
+    $file = __DIR__ . '/private_data/tickets/' . $m[1];
+    if (!is_file($file)) jsonOut(['error' => 'Documento no encontrado.'], 404);
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline; filename="' . $m[1] . '"');
+    header('Content-Length: ' . filesize($file));
+    readfile($file);
+    exit;
+}
+
 if ($route === 'pos/returns' && $method === 'POST') {
     $actor = requireAuth($pdo, ['ADMIN', 'MANAGER', 'CASHIER']);
     $authEmail = strtolower(trim((string)($body['authEmail'] ?? '')));

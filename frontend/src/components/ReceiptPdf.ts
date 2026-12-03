@@ -177,32 +177,36 @@ export async function downloadAndOpenReceiptPdf(receipt: ReceiptData): Promise<v
 
 export async function sendReceiptPdfViaWhatsApp(receipt: ReceiptData, rawPhone: string): Promise<string> {
   const doc = await buildReceiptPdf(receipt);
-  const fileName = `Ticket-PerfuMaria-${receipt.receiptNumber}.pdf`;
-  const pdfBlob = doc.output("blob");
-  const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+  const dataUri = doc.output("datauristring");
+  const pdfBase64 = dataUri.includes(",") ? dataUri.split(",")[1] : dataUri;
 
-  // En celulares modernos (iOS/Android), comparte el archivo PDF directamente a WhatsApp
-  if (typeof navigator !== "undefined" && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-    try {
-      await navigator.share({
-        title: `Ticket Perfu María #${receipt.receiptNumber}`,
-        text: `Hola, te compartimos tu comprobante de compra #${receipt.receiptNumber} de Perfu María.`,
-        files: [pdfFile],
-      });
-      return "PDF compartido correctamente.";
-    } catch {
-      // Si el usuario cancela el menú compartir, continuamos con descarga + WhatsApp
+  let pdfUrl = "";
+  try {
+    const res = await fetch("/api/documents/upload", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefix: `TKT-${receipt.receiptNumber}`, pdfBase64 }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { url?: string };
+      pdfUrl = data.url ?? "";
     }
+  } catch {
+    // Si falla la subida, continuar con el mensaje sin enlace
   }
 
-  // En computadora: descarga el PDF y abre el chat de WhatsApp del cliente listo para adjuntarlo
-  doc.save(fileName);
   const digits = rawPhone.replace(/\D+/g, "");
   const waPhone = digits.length === 10 ? `52${digits}` : digits;
-  const msg = encodeURIComponent(
-    `Hola${receipt.customerName ? ` ${receipt.customerName}` : ""}, te enviamos tu comprobante de compra #${receipt.receiptNumber} de *Perfu María* en PDF (${formatMxn(receipt.totalCents)}). ¡Gracias por tu preferencia!`,
-  );
-  const url = waPhone ? `https://wa.me/${waPhone}?text=${msg}` : `https://wa.me/?text=${msg}`;
-  window.open(url, "_blank", "noopener");
-  return `PDF "${fileName}" descargado y WhatsApp abierto para enviarlo.`;
+  const text =
+    `¡Hola! Gracias por tu compra en *Perfu María*.\n\n` +
+    `Te compartimos tu *Ticket de Compra en PDF* (Ticket *#${receipt.receiptNumber}* · Total *${formatMxn(receipt.totalCents)}*) (Pagado).\n\n` +
+    `Soriana Tapachula 17 Ote · IG: @perfumaria_47` +
+    (pdfUrl ? `\n\nVer / Descargar Ticket en PDF:\n${pdfUrl}` : "");
+
+  const url = waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+  return pdfUrl ? "Enlace del Ticket PDF generado y WhatsApp abierto." : "WhatsApp abierto para enviar el comprobante.";
 }
