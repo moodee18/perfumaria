@@ -1517,3 +1517,23 @@ html, body {
     border-radius: 12px;
   }
 }
+
+.barcode-svg {
+  min-height: 118px;
+}
+
+@media print {
+  .label-sheet {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.5cm !important;
+  }
+  .barcode-label-card {
+    padding: 0.45cm !important;
+    min-width: 7.4cm !important;
+  }
+  .barcode-svg {
+    width: 100% !important;
+    height: 3.3cm !important;
+    min-height: 3.3cm !important;
+  }
+}

@@ -55,12 +55,11 @@ export function CameraScannerModal({
           }
 
           active = false;
-          void scanner
-            ?.stop()
-            .catch(() => undefined)
-            .finally(() => {
-              onDetected(normalized);
-            });
+          const s = scanner;
+          scanner = null;
+          void (s ? s.stop().catch(() => undefined) : Promise.resolve()).finally(() => {
+            window.setTimeout(() => onDetected(normalized), 60);
+          });
         };
 
         const config = {

@@ -68,16 +68,16 @@ export function Code128LikeSvg({ value }: { value: string }) {
   );
 }
 
-export function QrTokenBadge({ token, size = 160 }: { token: string; size?: number }) {
+export function QrTokenBadge({ token, size = 188 }: { token: string; size?: number }) {
   const [dataUrl, setDataUrl] = useState<string>("");
 
   useEffect(() => {
     let active = true;
     QRCode.toDataURL(token, {
-      errorCorrectionLevel: "M",
-      margin: 3,
-      width: Math.max(240, size * 2),
-      color: { dark: "#000000", light: "#ffffff" },
+      errorCorrectionLevel: "L",
+      margin: 2,
+      width: Math.max(280, size * 2),
+      color: { dark: "#111111", light: "#ffffff" },
     })
       .then((url) => {
         if (active) setDataUrl(url);
@@ -90,24 +90,33 @@ export function QrTokenBadge({ token, size = 160 }: { token: string; size?: numb
 
   return (
     <div className="qr-badge">
-      {dataUrl ? (
-        <img
-          src={dataUrl}
-          alt={`QR ${token}`}
-          width={size}
-          height={size}
-          style={{
-            display: "block",
-            background: "#ffffff",
-            borderRadius: 10,
-            border: "1px solid var(--border)",
-            imageRendering: "pixelated",
-          }}
-        />
-      ) : (
-        <div style={{ width: size, height: size, background: "#fff", borderRadius: 10, border: "1px solid var(--border)" }} />
-      )}
-      <code style={{ fontSize: "0.78rem", marginTop: 4 }}>{token}</code>
+      <div
+        style={{
+          display: "inline-block",
+          padding: 12,
+          background: "#ffffff",
+          borderRadius: 18,
+          border: "1px solid var(--border)",
+          boxShadow: "0 4px 14px rgba(0, 0, 0, 0.06)",
+        }}
+      >
+        {dataUrl ? (
+          <img
+            src={dataUrl}
+            alt={`QR ${token}`}
+            width={size}
+            height={size}
+            style={{
+              display: "block",
+              background: "#ffffff",
+              imageRendering: "pixelated",
+            }}
+          />
+        ) : (
+          <div style={{ width: size, height: size, background: "#fff" }} />
+        )}
+      </div>
+      <code style={{ fontSize: "0.78rem", marginTop: 6 }}>{token}</code>
     </div>
   );
 }
