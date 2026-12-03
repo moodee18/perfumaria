@@ -140,11 +140,13 @@ export function App() {
     cashReceivedCents: number;
     changeGivenCents: number;
     customerName?: string | null;
+    customerPhone?: string | null;
     pointsEarned: number;
     newPointsBalance: number;
     newLifetimeSpendCents: number;
     items: Array<{ label: string; quantity: number; volumeMl: number; lineTotalCents: number }>;
   } | null>(null);
+  const [receiptPhone, setReceiptPhone] = useState("");
   const scannerRef = useRef<HTMLInputElement>(null);
 
   // Edición directa de existencia de materias primas
@@ -544,11 +546,13 @@ export function App() {
         cashReceivedCents: res.sale.cashReceivedCents ?? receivedCents,
         changeGivenCents: res.sale.changeGivenCents ?? Math.max(0, receivedCents - res.sale.totalCents),
         customerName: res.sale.customerName ?? activeCard?.customer.fullName ?? null,
+        customerPhone: activeCard?.customer.phone ?? "",
         pointsEarned: res.sale.pointsEarned ?? 0,
         newPointsBalance: res.sale.newPointsBalance ?? 0,
         newLifetimeSpendCents: res.sale.newLifetimeSpendCents ?? 0,
         items: snapshotItems,
       });
+      setReceiptPhone(activeCard?.customer.phone ?? "");
       setCheckoutOpen(false);
       setMobileCartOpen(false);
       setCart([]);
@@ -904,59 +908,167 @@ export function App() {
           </div>
         )}
 
-        {lastReceipt && (
-          <div className="modal-backdrop" onClick={() => setLastReceipt(null)}>
-            <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
-              <div style={{ textAlign: "center", borderBottom: "1px dashed var(--border)", paddingBottom: 10, marginBottom: 10 }}>
-                <img src="/images/logo-perfumaria.png" alt="Perfu María" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--gold)", marginBottom: 4 }} />
-                <h2 style={{ fontSize: "1.15rem" }}>Perfu María</h2>
-                <small style={{ color: "var(--ink-muted)" }}>
-                  Ticket #{lastReceipt.receiptNumber} · {new Date(lastReceipt.createdAt).toLocaleString("es-MX")}
-                </small>
-              </div>
-              <div style={{ display: "grid", gap: 6, fontSize: "0.86rem", marginBottom: 10 }}>
-                {lastReceipt.items.map((it, idx) => (
-                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <span>{it.quantity}× {it.label} ({it.volumeMl} ml)</span>
-                    <strong>{formatMxn(it.lineTotalCents)}</strong>
+        {lastReceipt && (() => {
+          const pmLabel =
+            lastReceipt.paymentMethod === "CASH"
+              ? "Efectivo"
+              : lastReceipt.paymentMethod === "CARD"
+                ? "Tarjeta"
+                : "Transferencia";
+          const buildWhatsappUrl = () => {
+            const digits = receiptPhone.replace(/\D+/g, "");
+            const waPhone = digits.length === 10 ? `52${digits}` : digits;
+            const linesTxt = lastReceipt.items
+              .map((it) => `• ${it.quantity}× ${it.label} (${it.volumeMl} ml) — ${formatMxn(it.lineTotalCents)}`)
+              .join("\n");
+            const loyaltyLine = lastReceipt.customerName
+              ? lastReceipt.pointsEarned > 0
+                ? `\n⭐ Cliente: ${lastReceipt.customerName}\n+${lastReceipt.pointsEarned} pts · Saldo: ${lastReceipt.newPointsBalance} pts`
+                : `\n👑 Cliente: ${lastReceipt.customerName}\nAcumulado: ${formatMxn(lastReceipt.newLifetimeSpendCents)}`
+              : "";
+            const text =
+              `✨ *PERFU MARÍA* ✨\n` +
+              `Comprobante de compra *#${lastReceipt.receiptNumber}*\n` +
+              `Fecha: ${new Date(lastReceipt.createdAt).toLocaleString("es-MX")}\n\n` +
+              `${linesTxt}\n\n` +
+              `Subtotal: ${formatMxn(lastReceipt.subtotalCents)}\n` +
+              (lastReceipt.discountCents > 0 ? `Descuento: -${formatMxn(lastReceipt.discountCents)}\n` : "") +
+              (lastReceipt.taxCents > 0 ? `IVA (16%): ${formatMxn(lastReceipt.taxCents)}\n` : "") +
+              `*TOTAL: ${formatMxn(lastReceipt.totalCents)}*\n` +
+              `Método de pago: ${pmLabel}` +
+              (lastReceipt.changeGivenCents > 0 ? ` (Cambio: ${formatMxn(lastReceipt.changeGivenCents)})` : "") +
+              `${loyaltyLine}\n\n` +
+              `Gracias por elegir tu aroma con *Perfu María* 🌹`;
+            return waPhone
+              ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
+              : `https://wa.me/?text=${encodeURIComponent(text)}`;
+          };
+
+          return (
+            <div className="modal-backdrop" onClick={() => setLastReceipt(null)}>
+              <div
+                className="modal-dialog"
+                onClick={(e) => e.stopPropagation()}
+                style={{ maxWidth: 420, padding: 0, overflow: "hidden", border: "1.5px solid var(--gold)", background: "#fcfaf6" }}
+              >
+                <div
+                  style={{
+                    background: "linear-gradient(135deg, #220d16 0%, #6d1b2f 55%, #1d1522 100%)",
+                    color: "#faf5ec",
+                    padding: "20px 18px 16px",
+                    textAlign: "center",
+                    borderBottom: "3px solid var(--gold)",
+                  }}
+                >
+                  <img
+                    src="/images/logo-perfumaria.png"
+                    alt="Perfu María"
+                    style={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: "50%",
+                      objectFit: "cover",
+                      border: "2.5px solid var(--gold)",
+                      boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
+                      marginBottom: 8,
+                    }}
+                  />
+                  <h2 style={{ fontSize: "1.35rem", letterSpacing: "0.08em", color: "#fff" }}>PERFU MARÍA</h2>
+                  <div style={{ fontSize: "0.7rem", letterSpacing: "0.18em", color: "#e6c982", marginTop: 2 }}>
+                    ALTA PERFUMERÍA · COMPROBANTE DE COMPRA
                   </div>
-                ))}
-              </div>
-              <div style={{ borderTop: "1px dashed var(--border)", paddingTop: 8, display: "grid", gap: 4, fontSize: "0.88rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal</span><span>{formatMxn(lastReceipt.subtotalCents)}</span></div>
-                {lastReceipt.discountCents > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--success)" }}><span>Descuento</span><span>−{formatMxn(lastReceipt.discountCents)}</span></div>
-                )}
-                {lastReceipt.taxCents > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>IVA (16%)</span><span>{formatMxn(lastReceipt.taxCents)}</span></div>
-                )}
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.1rem", fontWeight: 700, marginTop: 4 }}>
-                  <span>TOTAL</span><span>{formatMxn(lastReceipt.totalCents)}</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink-muted)", fontSize: "0.82rem" }}>
-                  <span>Método: {lastReceipt.paymentMethod === "CASH" ? "Efectivo" : lastReceipt.paymentMethod === "CARD" ? "Tarjeta" : "Transferencia"}</span>
-                  {lastReceipt.changeGivenCents > 0 && <span>Cambio: {formatMxn(lastReceipt.changeGivenCents)}</span>}
-                </div>
-                {lastReceipt.customerName && (
-                  <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: "#f8f0dc", fontSize: "0.82rem", textAlign: "center" }}>
-                    <strong>{lastReceipt.customerName}</strong>
-                    {lastReceipt.pointsEarned > 0
-                      ? <div>+{lastReceipt.pointsEarned} pts · Saldo actual: <strong>{lastReceipt.newPointsBalance} pts</strong></div>
-                      : <div>Acumulado actualizado: <strong>{formatMxn(lastReceipt.newLifetimeSpendCents)}</strong></div>}
+                  <div style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 8, padding: "4px 12px", borderRadius: 999, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(230,201,130,0.45)", fontSize: "0.78rem" }}>
+                    <strong>Ticket #{lastReceipt.receiptNumber}</strong>
+                    <span>·</span>
+                    <span>{new Date(lastReceipt.createdAt).toLocaleString("es-MX")}</span>
                   </div>
-                )}
-              </div>
-              <div className="no-print" style={{ display: "flex", gap: 8, marginTop: 14 }}>
-                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => window.print()}>
-                  Imprimir ticket
-                </button>
-                <button type="button" className="btn" onClick={() => setLastReceipt(null)}>
-                  Cerrar
-                </button>
+                </div>
+
+                <div style={{ padding: "16px 18px" }}>
+                  <div style={{ display: "grid", gap: 8, fontSize: "0.86rem", marginBottom: 12 }}>
+                    {lastReceipt.items.map((it, idx) => (
+                      <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, paddingBottom: 6, borderBottom: "1px dashed #e6dccb" }}>
+                        <span>
+                          <strong style={{ color: "var(--accent)" }}>{it.quantity}×</strong> {it.label}{" "}
+                          <small style={{ color: "var(--ink-muted)" }}>({it.volumeMl} ml)</small>
+                        </span>
+                        <strong style={{ whiteSpace: "nowrap" }}>{formatMxn(it.lineTotalCents)}</strong>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: "grid", gap: 5, fontSize: "0.88rem", padding: "10px 12px", borderRadius: 10, background: "#f5efe4", border: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "var(--ink-muted)" }}>Subtotal</span>
+                      <span>{formatMxn(lastReceipt.subtotalCents)}</span>
+                    </div>
+                    {lastReceipt.discountCents > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", color: "var(--success)", fontWeight: 600 }}>
+                        <span>Descuento</span>
+                        <span>−{formatMxn(lastReceipt.discountCents)}</span>
+                      </div>
+                    )}
+                    {lastReceipt.taxCents > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <span style={{ color: "var(--ink-muted)" }}>IVA (16%)</span>
+                        <span>{formatMxn(lastReceipt.taxCents)}</span>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "1.5px solid var(--gold)", paddingTop: 8, marginTop: 4 }}>
+                      <strong style={{ color: "var(--accent)", letterSpacing: "0.05em" }}>TOTAL PAGADO</strong>
+                      <strong style={{ fontSize: "1.3rem", color: "var(--ink)" }}>{formatMxn(lastReceipt.totalCents)}</strong>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink-muted)", fontSize: "0.78rem" }}>
+                      <span>Método: <strong>{pmLabel}</strong></span>
+                      {lastReceipt.changeGivenCents > 0 && <span>Cambio: <strong>{formatMxn(lastReceipt.changeGivenCents)}</strong></span>}
+                    </div>
+                  </div>
+
+                  {lastReceipt.customerName && (
+                    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "linear-gradient(135deg, #fbf4e3, #f3e4be)", border: "1px solid #d9b86c", fontSize: "0.84rem", textAlign: "center" }}>
+                      <div style={{ fontWeight: 700, color: "#5c4010" }}>{lastReceipt.customerName}</div>
+                      {lastReceipt.pointsEarned > 0
+                        ? <div>+{lastReceipt.pointsEarned} pts acreditados · Saldo actual: <strong>{lastReceipt.newPointsBalance} pts</strong></div>
+                        : <div>Acumulado actualizado: <strong>{formatMxn(lastReceipt.newLifetimeSpendCents)}</strong></div>}
+                    </div>
+                  )}
+
+                  <p style={{ textAlign: "center", fontSize: "0.76rem", color: "var(--ink-muted)", margin: "12px 0 0", fontStyle: "italic" }}>
+                    Gracias por elegir tu aroma con Perfu María ✨
+                  </p>
+
+                  <div className="no-print" style={{ marginTop: 14, display: "grid", gap: 8 }}>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input
+                        value={receiptPhone}
+                        onChange={(e) => setReceiptPhone(e.target.value)}
+                        placeholder="WhatsApp del cliente (10 dígitos)…"
+                        style={{ flex: 1, padding: "8px 10px", fontSize: "0.84rem", borderRadius: 8, border: "1px solid var(--border)" }}
+                      />
+                      <a
+                        href={buildWhatsappUrl()}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-whatsapp"
+                        style={{ whiteSpace: "nowrap" }}
+                      >
+                        Enviar por WhatsApp
+                      </a>
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => window.print()}>
+                        Imprimir ticket
+                      </button>
+                      <button type="button" className="btn" onClick={() => setLastReceipt(null)}>
+                        Cerrar
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {showHelp && (
           <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
