@@ -1610,3 +1610,18 @@ html, body {
     font-size: 0.68rem !important;
   }
 }
+
+/* Bloquear zoom accidental y scroll horizontal en móvil/app */
+html, body {
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100vw;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (max-width: 720px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
