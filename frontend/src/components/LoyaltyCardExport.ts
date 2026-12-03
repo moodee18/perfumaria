@@ -1,37 +1,16 @@
+import QRCode from "qrcode";
 import { Customer, formatMxn } from "../api";
 
-function drawQrOnCanvas(ctx: CanvasRenderingContext2D, token: string, ox: number, oy: number, boxSize: number) {
-  const size = 21;
-  const cell = boxSize / (size + 2);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(ox, oy, boxSize, boxSize);
-
-  let hash = 2166136261;
-  for (let i = 0; i < token.length; i++) {
-    hash ^= token.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  ctx.fillStyle = "#14100c";
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const inFinder = (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
-      let draw = false;
-      if (inFinder) {
-        const lx = x < 7 ? x : x - (size - 7);
-        const ly = y < 7 ? y : y - (size - 7);
-        draw = lx === 0 || lx === 6 || ly === 0 || ly === 6 || (lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4);
-      } else {
-        draw = (((hash ^ (x * 73856093) ^ (y * 19349663)) >>> ((x + y) % 16)) & 1) === 1;
-      }
-      if (draw) {
-        ctx.fillRect(ox + (x + 1) * cell, oy + (y + 1) * cell, Math.ceil(cell), Math.ceil(cell));
-      }
-    }
-  }
+async function generateRealQrDataUrl(token: string, width = 360): Promise<string> {
+  return QRCode.toDataURL(token, {
+    errorCorrectionLevel: "L",
+    margin: 2,
+    width,
+    color: { dark: "#111111", light: "#ffffff" },
+  });
 }
 
-export function downloadLoyaltyCardPngAndOpenWhatsApp(customer: Customer) {
+export async function downloadLoyaltyCardPngAndOpenWhatsApp(customer: Customer) {
   const token = customer.loyaltyCard?.qrToken;
   if (!token) return;
 
@@ -114,8 +93,17 @@ export function downloadLoyaltyCardPngAndOpenWhatsApp(customer: Customer) {
   ctx.font = "14px monospace";
   ctx.fillText(token, 56, 488);
 
-  // QR en marco blanco a la derecha
-  drawQrOnCanvas(ctx, token, 635, 130, 260);
+  // QR real estándar ISO en marco blanco a la derecha (idéntico al de la tarjeta y tabla)
+  const qrDataUrl = await generateRealQrDataUrl(token, 360);
+  const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = qrDataUrl;
+  });
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(635, 130, 260, 260);
+  ctx.drawImage(qrImg, 643, 138, 244, 244);
   ctx.fillStyle = "#d4af64";
   ctx.font = "600 14px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
@@ -144,19 +132,14 @@ export function downloadLoyaltyCardPngAndOpenWhatsApp(customer: Customer) {
   window.open(`https://wa.me/${phone}?text=${msg}`, "_blank", "noopener,noreferrer");
 }
 
-export function openLoyaltyCardPdf(customer: Customer) {
+export async function openLoyaltyCardPdf(customer: Customer) {
   const token = customer.loyaltyCard?.qrToken;
   if (!token) return;
   const win = window.open("", "_blank", "width=820,height=660");
   if (!win) return;
 
-  // Generar imagen PNG del QR para incrustarla nítida en el PDF
-  const qrCanvas = document.createElement("canvas");
-  qrCanvas.width = 240;
-  qrCanvas.height = 240;
-  const qctx = qrCanvas.getContext("2d");
-  if (qctx) drawQrOnCanvas(qctx, token, 0, 0, 240);
-  const qrDataUrl = qrCanvas.toDataURL("image/png");
+  // QR real estándar ISO (idéntico al de la tarjeta digital y la tabla)
+  const qrDataUrl = await generateRealQrDataUrl(token, 360);
 
   const isWholesale = customer.customerType === "WHOLESALE";
 
