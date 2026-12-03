@@ -24,7 +24,7 @@ import {
   WebOrderRecord,
 } from "./components/OperationsPanels";
 
-type Tab = "pos" | "returns" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard" | "users";
+type Tab = "pos" | "sales" | "returns" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard" | "users";
 
 type CartItem = {
   key: string;
@@ -138,6 +138,7 @@ export function App() {
   const [printLabels, setPrintLabels] = useState<Array<{ title: string; subtitle: string; code: string; isEan13: boolean }>>([]);
   const [selectedPrintCodes, setSelectedPrintCodes] = useState<string[]>([]);
   const [barcodeSearch, setBarcodeSearch] = useState("");
+  const [salesSearch, setSalesSearch] = useState("");
   const [lastWhatsappUrl, setLastWhatsappUrl] = useState("");
 
   const loadAll = useCallback(async () => {
@@ -618,7 +619,8 @@ export function App() {
         <nav className="nav-list">
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
           {([
-            ["pos", "Caja y Ventas"],
+            ["pos", "Caja (POS)"],
+            ["sales", "Ventas"],
             ["returns", "Devoluciones"],
             ["cashcut", "Corte y Arqueo"],
             ["loyalty", "Clientes y Lealtad"],
@@ -676,7 +678,8 @@ export function App() {
             <div style={{ minWidth: 0 }}>
               <p className="eyebrow">PERFU MARÍA</p>
               <h1>
-              {tab === "pos" && "Caja y Ventas"}
+              {tab === "pos" && "Caja (POS)"}
+              {tab === "sales" && "Historial de Ventas"}
               {tab === "returns" && "Devoluciones de Clientes"}
               {tab === "cashcut" && "Corte de caja y Arqueo"}
               {tab === "products" && "Productos y Precios"}
@@ -1186,6 +1189,90 @@ export function App() {
             </section>
           </>
         )}
+
+        {/* ==================== HISTORIAL DE VENTAS ==================== */}
+        {tab === "sales" && (() => {
+          const q = salesSearch.trim().toLowerCase();
+          const filteredSales = q
+            ? sales.filter(
+              (s) =>
+                String(s.receiptNumber).includes(q) ||
+                new Date(s.createdAt).toLocaleString("es-MX").toLowerCase().includes(q) ||
+                s.lines.some((l) => (l.product?.name ?? "").toLowerCase().includes(q)),
+            )
+            : sales;
+          const totalAmount = filteredSales.reduce((sum, s) => sum + s.totalCents, 0);
+          const avgTicket = filteredSales.length > 0 ? Math.round(totalAmount / filteredSales.length) : 0;
+
+          return (
+            <section style={{ display: "grid", gap: 16 }}>
+              <div className="metrics-grid">
+                <div className="metric-card">
+                  <small>VENTAS REGISTRADAS</small>
+                  <strong>{filteredSales.length}</strong>
+                </div>
+                <div className="metric-card">
+                  <small>TOTAL VENDIDO</small>
+                  <strong style={{ color: "var(--success)" }}>{formatMxn(totalAmount)}</strong>
+                </div>
+                <div className="metric-card">
+                  <small>TICKET PROMEDIO</small>
+                  <strong>{formatMxn(avgTicket)}</strong>
+                </div>
+              </div>
+
+              <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+                  <h2>Historial de ventas</h2>
+                  <input
+                    value={salesSearch}
+                    onChange={(e) => setSalesSearch(e.target.value)}
+                    placeholder="Buscar por # ticket, perfume o fecha…"
+                    style={{ maxWidth: 320, padding: "8px 12px", borderRadius: 8, border: "1.5px solid var(--gold)", background: "#fff" }}
+                  />
+                </div>
+
+                {filteredSales.length === 0 ? (
+                  <p style={{ color: "var(--ink-muted)" }}>Aún no hay ventas registradas que coincidan con la búsqueda.</p>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Ticket</th>
+                        <th>Fecha y hora</th>
+                        <th>Artículos vendidos</th>
+                        <th style={{ textAlign: "right" }}>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSales.map((s) => (
+                        <tr key={s.id}>
+                          <td><strong>#{s.receiptNumber}</strong></td>
+                          <td>{new Date(s.createdAt).toLocaleString("es-MX")}</td>
+                          <td>
+                            {s.lines.map((l) => (
+                              <div key={l.id} style={{ fontSize: "0.86rem" }}>
+                                <strong>{l.quantity}×</strong> {l.product?.name ?? "Perfume"}
+                                {l.returnedQuantity > 0 && (
+                                  <span className="pill" style={{ marginLeft: 6, background: "#fbeae8", color: "var(--danger)", borderColor: "#f0c2bd" }}>
+                                    Devuelto: {l.returnedQuantity}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <strong style={{ color: "var(--accent)" }}>{formatMxn(s.totalCents)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* ==================== DEVOLUCIONES ==================== */}
         {tab === "returns" && (
