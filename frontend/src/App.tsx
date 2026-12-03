@@ -636,6 +636,13 @@ export function App() {
     }
   }
 
+  const [loginBgIdx, setLoginBgIdx] = useState(0);
+  useEffect(() => {
+    if (user) return;
+    const t = window.setInterval(() => setLoginBgIdx((i) => (i + 1) % 4), 4500);
+    return () => window.clearInterval(t);
+  }, [user]);
+
   const urlParams = new URLSearchParams(window.location.search);
   const publicQrParam = urlParams.get("card");
   if (publicQrParam) {
@@ -648,25 +655,72 @@ export function App() {
   if (loading) return <div className="login-wrapper"><p>Cargando sistema de perfumería…</p></div>;
 
   if (!user) {
+    const loginImages = [
+      "/images/story-1-hero.png",
+      "/images/story-2-essence.png",
+      "/images/story-3-maceration.png",
+      "/images/story-4-bottle.png",
+    ];
     return (
-      <div className="login-wrapper">
-        <div className="card login-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-            <img src="/images/logo-perfumaria.png" alt="PerfuMaría" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--gold)" }} />
-            <div>
-              <p className="eyebrow" style={{ margin: 0 }}>PERFU MARÍA</p>
-              <h1>Iniciar sesión</h1>
+      <div className="luxury-login-wrap">
+        {loginImages.map((src, idx) => (
+          <div
+            key={src}
+            className={`login-bg-slide ${idx === loginBgIdx ? "active" : ""}`}
+            style={{ backgroundImage: `url(${src})` }}
+            aria-hidden="true"
+          />
+        ))}
+        <div className="login-bg-overlay" aria-hidden="true" />
+
+        <div className="luxury-login-card">
+          <div className="luxury-login-header">
+            <img
+              src="/images/logo-perfumaria.png"
+              alt="Perfu María"
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: "50%",
+                objectFit: "cover",
+                border: "2.5px solid var(--gold)",
+                boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
+                marginBottom: 8,
+              }}
+            />
+            <p className="eyebrow" style={{ color: "#e6c982", margin: "0 0 2px" }}>ALTA PERFUMERÍA</p>
+            <h1 style={{ color: "#ffffff", fontSize: "1.55rem", letterSpacing: "0.06em" }}>Perfu María</h1>
+            <small style={{ color: "rgba(250,245,236,0.75)", fontSize: "0.8rem" }}>Acceso al sistema de sucursal</small>
+          </div>
+
+          <div style={{ padding: "22px 24px 24px" }}>
+            {error && <div className="alert alert-error" style={{ marginBottom: 12 }}>{error}</div>}
+            <form className="form-grid" onSubmit={handleLogin}>
+              <label>
+                Correo electrónico
+                <input name="email" type="email" required autoComplete="username" placeholder="usuario@perfumaria.com" />
+              </label>
+              <label>
+                Contraseña
+                <input name="password" type="password" required autoComplete="current-password" placeholder="••••••••" />
+              </label>
+              <button
+                className="btn btn-gold"
+                type="submit"
+                style={{ padding: "11px 16px", fontSize: "0.96rem", fontWeight: 700, letterSpacing: "0.04em", marginTop: 4 }}
+              >
+                Entrar al sistema
+              </button>
+            </form>
+            <div style={{ textAlign: "center", marginTop: 14 }}>
+              <a
+                href="/?tienda=1"
+                style={{ fontSize: "0.82rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}
+              >
+                Ver tienda en línea →
+              </a>
             </div>
           </div>
-          <p style={{ color: "var(--ink-muted)", fontSize: "0.9rem" }}>
-            Ingresa con tu correo y contraseña de empleado.
-          </p>
-          {error && <div className="alert alert-error">{error}</div>}
-          <form className="form-grid" onSubmit={handleLogin}>
-            <label>Correo electrónico<input name="email" type="email" required autoComplete="username" /></label>
-            <label>Contraseña<input name="password" type="password" required autoComplete="current-password" /></label>
-            <button className="btn btn-primary" type="submit">Entrar</button>
-          </form>
         </div>
       </div>
     );

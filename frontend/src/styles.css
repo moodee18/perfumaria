@@ -1695,3 +1695,58 @@ html, body {
   height: 100vh !important;
   min-height: 100vh !important;
 }
+
+/* Pantalla de inicio de sesión de lujo con desvanecido de imágenes */
+.luxury-login-wrap {
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow: hidden;
+  background: #140a0e;
+}
+
+.login-bg-slide {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  transform: scale(1.06);
+  transition: opacity 1.4s ease-in-out, transform 6s ease-out;
+  z-index: 0;
+}
+
+.login-bg-slide.active {
+  opacity: 0.72;
+  transform: scale(1);
+}
+
+.login-bg-overlay {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(34, 13, 22, 0.58) 0%, rgba(12, 6, 9, 0.88) 100%);
+  z-index: 1;
+}
+
+.luxury-login-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 390px;
+  background: rgba(252, 249, 244, 0.96);
+  border: 1.5px solid var(--gold);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(10px);
+}
+
+.luxury-login-header {
+  background: linear-gradient(135deg, #220d16 0%, #6d1b2f 55%, #1d1522 100%);
+  padding: 22px 20px 18px;
+  text-align: center;
+  border-bottom: 3px solid var(--gold);
+}
