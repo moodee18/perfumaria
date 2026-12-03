@@ -570,7 +570,7 @@ if (preg_match('#^pos/sales/([^/]+)/cancel$#', $route, $m) && $method === 'POST'
     if ($authEmail === '' || $authPassword === '') {
         jsonOut(['error' => 'Se requiere correo y contraseña de personal autorizado.'], 401);
     }
-    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND disabled = 0 LIMIT 1');
     $ust->execute([$authEmail]);
     $authUser = $ust->fetch();
     if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
@@ -804,7 +804,7 @@ if ($route === 'pos/returns' && $method === 'POST') {
     if ($authEmail === '' || $authPassword === '') {
         jsonOut(['error' => 'Se requiere usuario y contraseña para autorizar la devolución.'], 401);
     }
-    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND disabled = 0 LIMIT 1');
     $ust->execute([$authEmail]);
     $authUser = $ust->fetch();
     if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
@@ -834,7 +834,7 @@ if (preg_match('#^pos/sales/([^/]+)/cancel$#', $route, $m) && $method === 'POST'
     if ($authEmail === '' || $authPassword === '') {
         jsonOut(['error' => 'Se requiere correo y contraseña de personal autorizado.'], 401);
     }
-    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND active = 1 LIMIT 1');
+    $ust = $pdo->prepare('SELECT * FROM User WHERE email = ? AND disabled = 0 LIMIT 1');
     $ust->execute([$authEmail]);
     $authUser = $ust->fetch();
     if (!$authUser || !password_verify($authPassword, (string)$authUser['passwordHash'])) {
