@@ -664,7 +664,7 @@ export function App() {
 
       <main className={`main-area ${tab === "pos" ? "pos-active" : ""}`}>
         <header className="topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div className="topbar-left" style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
             <button
               type="button"
               className="mobile-menu-btn"
@@ -673,7 +673,7 @@ export function App() {
             >
               ☰
             </button>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <p className="eyebrow">PERFU MARÍA</p>
               <h1>
               {tab === "pos" && "Caja y Ventas"}
@@ -689,16 +689,7 @@ export function App() {
             </h1>
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {tab === "pos" && (
-              <button
-                type="button"
-                className="btn btn-primary mobile-cart-btn"
-                onClick={() => setMobileCartOpen(true)}
-              >
-                🛒 {cart.reduce((s, i) => s + i.quantity, 0)}
-              </button>
-            )}
+          <div className="topbar-right" style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
             <button
               className={`pill ${hasOpenRegister ? "pill-refill" : ""}`}
               style={{ cursor: "pointer" }}
@@ -706,6 +697,16 @@ export function App() {
             >
               {hasOpenRegister ? `Caja abierta · ${registerSummary.current?.openedByName}` : "Caja cerrada · Abrir turno"}
             </button>
+            {tab === "pos" && (
+              <button
+                type="button"
+                className="btn btn-primary mobile-cart-btn"
+                onClick={() => setMobileCartOpen(true)}
+                aria-label="Abrir orden de venta"
+              >
+                🛒 {cart.reduce((s, i) => s + i.quantity, 0)}
+              </button>
+            )}
           </div>
         </header>
 

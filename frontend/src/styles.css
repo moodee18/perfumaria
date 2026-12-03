@@ -1495,3 +1495,25 @@ html, body {
   from { opacity: 0; transform: translateY(-10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.barcode-svg {
+  width: 100%;
+  min-height: 82px;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .topbar-right .pill {
+    display: none;
+  }
+  .mobile-cart-btn {
+    padding: 8px 14px;
+    font-size: 0.95rem;
+    border-radius: 12px;
+  }
+}

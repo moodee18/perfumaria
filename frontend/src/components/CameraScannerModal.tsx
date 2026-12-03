@@ -58,7 +58,14 @@ export function CameraScannerModal({
             });
         };
 
-        const config = { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1.333 };
+        const config = {
+          fps: 15,
+          qrbox: (viewfinderWidth: number, viewfinderHeight: number) => ({
+            width: Math.max(220, Math.floor(viewfinderWidth * 0.86)),
+            height: Math.max(180, Math.floor(viewfinderHeight * 0.68)),
+          }),
+          aspectRatio: 1.333,
+        };
 
         try {
           await scanner.start({ facingMode: "environment" }, config, onSuccess, () => undefined);

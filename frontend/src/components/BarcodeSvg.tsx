@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
+
 const EAN13_PATTERNS = {
   L: ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"],
   G: ["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"],
@@ -20,15 +23,16 @@ export function Ean13Svg({ value }: { value: string }) {
   ].join("");
 
   return (
-    <svg className="barcode-svg" viewBox="0 0 105 44" role="img" aria-label={`EAN-13 ${value}`}>
-      <g fill="#181411">
+    <svg className="barcode-svg" viewBox="0 0 115 56" role="img" aria-label={`EAN-13 ${value}`}>
+      <rect width="115" height="56" fill="#ffffff" />
+      <g fill="#000000">
         {[...bits].map((bit, i) =>
           bit === "1" ? (
-            <rect key={i} x={5 + i} y={2} width={1} height={i < 3 || (i >= 45 && i < 50) || i >= 92 ? 34 : 29} />
+            <rect key={i} x={10 + i} y={4} width={1} height={i < 3 || (i >= 45 && i < 50) || i >= 92 ? 40 : 35} />
           ) : null,
         )}
       </g>
-      <text x="52.5" y="42" textAnchor="middle" fontSize="6.8" fontFamily="monospace" fill="#181411">
+      <text x="57.5" y="52" textAnchor="middle" fontSize="8" fontWeight="600" fontFamily="monospace" fill="#000000">
         {value}
       </text>
     </svg>
@@ -41,64 +45,69 @@ export function Code128LikeSvg({ value }: { value: string }) {
     const code = value.charCodeAt(i);
     bars.push(1, (code % 3) + 1, 1, ((code >> 2) % 2) + 1, 2, 1);
   }
-  let x = 6;
+  let x = 10;
   const rects: Array<{ x: number; w: number }> = [];
   bars.forEach((w, idx) => {
     if (idx % 2 === 0) rects.push({ x, w });
     x += w;
   });
+  const totalW = Math.max(120, x + 10);
 
   return (
-    <svg className="barcode-svg" viewBox={`0 0 ${Math.max(110, x + 6)} 44`} role="img" aria-label={`Código ${value}`}>
-      <g fill="#181411">
+    <svg className="barcode-svg" viewBox={`0 0 ${totalW} 56`} role="img" aria-label={`Código ${value}`}>
+      <rect width={totalW} height="56" fill="#ffffff" />
+      <g fill="#000000">
         {rects.map((r, i) => (
-          <rect key={i} x={r.x} y={3} width={r.w} height={29} />
+          <rect key={i} x={r.x} y={4} width={r.w} height={36} />
         ))}
       </g>
-      <text x={Math.max(110, x + 6) / 2} y="42" textAnchor="middle" fontSize="7" fontFamily="monospace" fill="#181411">
+      <text x={totalW / 2} y="52" textAnchor="middle" fontSize="8" fontWeight="600" fontFamily="monospace" fill="#000000">
         {value}
       </text>
     </svg>
   );
 }
 
-export function QrTokenBadge({ token }: { token: string }) {
-  // Matriz visual determinística del token QR seguro (sin PII)
-  const size = 21;
-  const cells: Array<{ x: number; y: number }> = [];
-  let hash = 2166136261;
-  for (let i = 0; i < token.length; i++) {
-    hash ^= token.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const inFinder =
-        (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
-      if (inFinder) {
-        const lx = x < 7 ? x : x - (size - 7);
-        const ly = y < 7 ? y : y - (size - 7);
-        const border = lx === 0 || lx === 6 || ly === 0 || ly === 6;
-        const center = lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4;
-        if (border || center) cells.push({ x, y });
-      } else {
-        const bit = ((hash ^ (x * 73856093) ^ (y * 19349663)) >>> ((x + y) % 16)) & 1;
-        if (bit === 1) cells.push({ x, y });
-      }
-    }
-  }
+export function QrTokenBadge({ token, size = 160 }: { token: string; size?: number }) {
+  const [dataUrl, setDataUrl] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(token, {
+      errorCorrectionLevel: "M",
+      margin: 3,
+      width: Math.max(240, size * 2),
+      color: { dark: "#000000", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (active) setDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [token, size]);
 
   return (
     <div className="qr-badge">
-      <svg viewBox={`0 0 ${size + 2} ${size + 2}`} width="108" height="108" role="img" aria-label={`QR ${token}`}>
-        <rect width={size + 2} height={size + 2} fill="#fff" rx="2" />
-        <g fill="#181411">
-          {cells.map((c, idx) => (
-            <rect key={idx} x={c.x + 1} y={c.y + 1} width="1" height="1" />
-          ))}
-        </g>
-      </svg>
-      <code>{token}</code>
+      {dataUrl ? (
+        <img
+          src={dataUrl}
+          alt={`QR ${token}`}
+          width={size}
+          height={size}
+          style={{
+            display: "block",
+            background: "#ffffff",
+            borderRadius: 10,
+            border: "1px solid var(--border)",
+            imageRendering: "pixelated",
+          }}
+        />
+      ) : (
+        <div style={{ width: size, height: size, background: "#fff", borderRadius: 10, border: "1px solid var(--border)" }} />
+      )}
+      <code style={{ fontSize: "0.78rem", marginTop: 4 }}>{token}</code>
     </div>
   );
 }
