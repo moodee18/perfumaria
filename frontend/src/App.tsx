@@ -1132,29 +1132,16 @@ export function App() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button
-                      type="button"
-                      className={`btn ${posView === "essence" ? "btn-primary" : ""}`}
-                      onClick={() => setPosView("essence")}
-                    >
-                      Preparar por esencia y envase
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn ${posView === "ready" ? "btn-primary" : ""}`}
-                      onClick={() => setPosView("ready")}
-                    >
-                      Perfumes ya listos ({visibleProducts.length})
-                    </button>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <span className="btn btn-primary" style={{ cursor: "default" }}>
+                      Perfumes ({visibleProducts.length})
+                    </span>
                   </div>
-                  {posView === "ready" && (
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.84rem", cursor: "pointer" }}>
-                      <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
-                      Mostrar solo con existencia
-                    </label>
-                  )}
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.84rem", cursor: "pointer" }}>
+                    <input type="checkbox" checked={onlyInStock} onChange={(e) => setOnlyInStock(e.target.checked)} />
+                    Mostrar solo con existencia
+                  </label>
                 </div>
 
                 {posView === "ready" && brands.length > 1 && (
