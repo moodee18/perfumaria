@@ -1,5 +1,11 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { apiJson, formatMxn, Product } from "../api";
+import {
+  ConcentrationType,
+  defaultConcentrationForName,
+  getOfficialPriceCents,
+  getVolumesForConcentration,
+} from "../pricing";
 
 type StoryStep = {
   id: string;
@@ -90,14 +96,31 @@ export function LuxuryStoreHero({
     }
   }
 
-  const bagItems = Object.entries(bag)
-    .map(([id, qty]) => ({ product: publicProducts.find((p) => p.id === id), qty }))
-    .filter((x): x is { product: Product; qty: number } => Boolean(x.product && x.qty > 0));
-  const bagCount = bagItems.reduce((s, x) => s + x.qty, 0);
-  const bagTotalCents = bagItems.reduce((s, x) => s + x.product.priceCents * x.qty, 0);
+  const [cardConfig, setCardConfig] = useState<Record<string, { concentration: ConcentrationType; volumeMl: number }>>({});
 
-  function addToBag(product: Product) {
-    setBag((cur) => ({ ...cur, [product.id]: Math.min(product.stockOnHand, (cur[product.id] ?? 0) + 1) }));
+  function getCardOption(p: Product) {
+    const existing = cardConfig[p.id];
+    if (existing) return existing;
+    return { concentration: defaultConcentrationForName(p.name), volumeMl: 100 };
+  }
+
+  const bagItems = Object.entries(bag)
+    .map(([key, qty]) => {
+      const [id, concRaw, mlRaw] = key.split("|");
+      const product = publicProducts.find((p) => p.id === id);
+      if (!product || qty <= 0) return null;
+      const concentration: ConcentrationType = concRaw === "ELIXIR" ? "ELIXIR" : "PERFUME";
+      const volumeMl = Number(mlRaw) || 100;
+      const unitPriceCents = getOfficialPriceCents(concentration, volumeMl, false);
+      return { key, product, concentration, volumeMl, unitPriceCents, qty };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const bagCount = bagItems.reduce((s, x) => s + x.qty, 0);
+  const bagTotalCents = bagItems.reduce((s, x) => s + x.unitPriceCents * x.qty, 0);
+
+  function addToBag(product: Product, concentration: ConcentrationType, volumeMl: number) {
+    const key = `${product.id}|${concentration}|${volumeMl}`;
+    setBag((cur) => ({ ...cur, [key]: Math.min(product.stockOnHand, (cur[key] ?? 0) + 1) }));
   }
 
   async function submitPublicOrder(e: FormEvent<HTMLFormElement>) {
@@ -334,32 +357,72 @@ export function LuxuryStoreHero({
               </div>
 
               <div id="perfumes-strip" className="perfumes-horizontal-strip">
-                {publicProducts.filter((p) => p.stockOnHand > 0).map((p) => (
-                  <article className="brand-perfume-card" key={p.id}>
-                    <div className="brand-perfume-img-wrap">
-                      {p.imageUrl ? (
-                        <img src={p.imageUrl} alt={p.name} loading="lazy" />
-                      ) : (
-                        <div className="perfume-monogram"><strong>{p.brand.slice(0, 1)}</strong><span>{p.presentation}</span></div>
-                      )}
-                      <span className="brand-perfume-size">{p.presentation}</span>
-                    </div>
-                    <div className="brand-perfume-body">
-                      <h3 className="brand-perfume-title">{p.name}</h3>
-                      <div className="brand-perfume-price">{formatMxn(p.priceCents)}</div>
-                      <small className="brand-perfume-brand">{p.brand} · {p.fragrance}</small>
-                      <small className="brand-perfume-shipping">Envío disponible a todo México</small>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ marginTop: 8, width: "100%" }}
-                        onClick={() => addToBag(p)}
-                      >
-                        Agregar al carrito
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                {publicProducts.filter((p) => p.stockOnHand > 0).map((p) => {
+                  const opt = getCardOption(p);
+                  const allowedVols = getVolumesForConcentration(opt.concentration);
+                  const currentMl = allowedVols.includes(opt.volumeMl) ? opt.volumeMl : allowedVols[0];
+                  const livePrice = getOfficialPriceCents(opt.concentration, currentMl, false);
+
+                  return (
+                    <article className="brand-perfume-card" key={p.id}>
+                      <div className="brand-perfume-img-wrap">
+                        {p.imageUrl ? (
+                          <img src={p.imageUrl} alt={p.name} loading="lazy" />
+                        ) : (
+                          <div className="perfume-monogram"><strong>{p.brand.slice(0, 1)}</strong><span>{currentMl} ml</span></div>
+                        )}
+                        <span className="brand-perfume-size">
+                          {currentMl} ml · {opt.concentration === "ELIXIR" ? "Elixir 45-50%" : "Perfume 30%"}
+                        </span>
+                      </div>
+                      <div className="brand-perfume-body">
+                        <h3 className="brand-perfume-title">{p.name}</h3>
+                        <div className="brand-perfume-price">{formatMxn(livePrice)}</div>
+                        <small className="brand-perfume-brand">{p.brand} · {p.fragrance}</small>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
+                          <select
+                            aria-label="Concentración"
+                            value={opt.concentration}
+                            onChange={(e) => {
+                              const nextConc = e.target.value as ConcentrationType;
+                              const nextVols = getVolumesForConcentration(nextConc);
+                              const nextMl = nextVols.includes(currentMl) ? currentMl : nextVols[0];
+                              setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: nextConc, volumeMl: nextMl } }));
+                            }}
+                            style={{ padding: "5px 6px", borderRadius: 7, border: "1px solid #d9cbb6", fontSize: "0.75rem", background: "#fff", color: "#181411" }}
+                          >
+                            <option value="PERFUME">Perfume 30%</option>
+                            <option value="ELIXIR">Elixir 45-50%</option>
+                          </select>
+                          <select
+                            aria-label="Tamaño"
+                            value={currentMl}
+                            onChange={(e) => {
+                              const nextMl = Number(e.target.value);
+                              setCardConfig((cur) => ({ ...cur, [p.id]: { concentration: opt.concentration, volumeMl: nextMl } }));
+                            }}
+                            style={{ padding: "5px 6px", borderRadius: 7, border: "1px solid #d9cbb6", fontSize: "0.75rem", background: "#fff", color: "#181411" }}
+                          >
+                            {allowedVols.map((ml) => (
+                              <option key={ml} value={ml}>
+                                {ml} ml · {formatMxn(getOfficialPriceCents(opt.concentration, ml, false))}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <small className="brand-perfume-shipping" style={{ marginTop: 6 }}>Con envase · Envío a todo México</small>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ marginTop: 8, width: "100%" }}
+                          onClick={() => addToBag(p, opt.concentration, currentMl)}
+                        >
+                          Agregar al carrito
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </section>
