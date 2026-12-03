@@ -695,11 +695,11 @@ export function App() {
         <nav className="nav-list">
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "6px 12px 2px" }}>VENDER (POS)</small>
           {([
-            ["pos", "Caja (POS)"],
-            ["sales", "Ventas"],
-            ["returns", "Devoluciones"],
-            ["cashcut", "Corte y Arqueo"],
-            ["loyalty", "Clientes y Lealtad"],
+            ["pos", "🛍️ Caja (POS)"],
+            ["sales", "🧾 Ventas"],
+            ["returns", "↩️ Devoluciones"],
+            ["cashcut", "💵 Corte y Arqueo"],
+            ["loyalty", "💳 Clientes y Lealtad"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
             <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
               <span>{label}</span>
@@ -710,9 +710,9 @@ export function App() {
             <>
               <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "12px 12px 2px" }}>INVENTARIO Y FÓRMULAS</small>
               {([
-                ["products", "Productos y Precios"],
-                ["materials", "Inventario y Recetas"],
-                ["barcodes", "Códigos de barras"],
+                ["products", "🧴 Productos y Precios"],
+                ["materials", "🧪 Inventario y Recetas"],
+                ["barcodes", "🏷️ Códigos de barras"],
               ] as Array<[Tab, string]>).map(([id, label]) => (
                 <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
                   <span>{label}</span>
@@ -723,9 +723,9 @@ export function App() {
 
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "12px 12px 2px" }}>TIENDA Y DIRECCIÓN</small>
           {([
-            ...(user.role !== "CASHIER" ? ([["dashboard", "Panel de Dirección"]] as Array<[Tab, string]>) : []),
-            ...(user.role === "ADMIN" ? ([["users", "Usuarios y Roles"]] as Array<[Tab, string]>) : []),
-            ["store", "Tienda en línea"],
+            ...(user.role !== "CASHIER" ? ([["dashboard", "📊 Panel de Dirección"]] as Array<[Tab, string]>) : []),
+            ...(user.role === "ADMIN" ? ([["users", "👥 Usuarios y Roles"]] as Array<[Tab, string]>) : []),
+            ["store", "🌐 Tienda en línea"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
             <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
               <span>{label}</span>
@@ -1092,37 +1092,42 @@ export function App() {
             {mobileCartOpen && <div className="sidebar-backdrop" onClick={() => setMobileCartOpen(false)} />}
             <section className="pos-grid">
               <div className="card pos-catalog-card">
-                <div className="scanner-bar">
+                <div className="scanner-bar" style={{ padding: "10px 12px", marginBottom: 12 }}>
                   <form className="scanner-input-wrap" onSubmit={handleScanSubmit}>
-                    <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
-                      LECTOR DE CÓDIGO DE BARRAS
-                    </label>
-                    <div style={{ display: "flex", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                       <input
                         ref={scannerRef}
                         value={scannerValue}
                         onChange={(e) => setScannerValue(e.target.value)}
-                        placeholder="Escanea el código de barras del perfume o esencia…"
+                        placeholder="Escanea código de barras…"
                         autoComplete="off"
                       />
                       <button
                         type="button"
                         className="btn btn-gold"
-                        style={{ whiteSpace: "nowrap" }}
+                        title="Escanear código de barras con cámara"
+                        aria-label="Escanear código de barras"
+                        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "9px 12px" }}
                         onClick={() => setCameraMode("BARCODE")}
                       >
-                        Escanear barras
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                          <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                          <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                          <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                          <path d="M7 8v8" />
+                          <path d="M10 8v8" />
+                          <path d="M14 8v8" />
+                          <path d="M17 8v8" />
+                        </svg>
                       </button>
                     </div>
                   </form>
                   <div className="search-input-wrap">
-                    <label style={{ fontSize: "0.78rem", fontWeight: 600, display: "block", marginBottom: 4 }}>
-                      BUSCAR PERFUME
-                    </label>
                     <input
                       value={manualSearch}
                       onChange={(e) => setManualSearch(e.target.value)}
-                      placeholder="Nombre, marca o aroma…"
+                      placeholder="🔍 Buscar perfume, marca o aroma…"
                     />
                   </div>
                 </div>
@@ -1358,10 +1363,20 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-indigo"
-                    style={{ whiteSpace: "nowrap", padding: "8px 12px" }}
+                    title="Escanear QR de cliente"
+                    aria-label="Escanear QR de cliente"
+                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "8px 11px" }}
                     onClick={() => setCameraMode("QR")}
                   >
-                    QR
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="7" height="7" rx="1" />
+                      <rect x="14" y="3" width="7" height="7" rx="1" />
+                      <rect x="3" y="14" width="7" height="7" rx="1" />
+                      <path d="M14 14h3v3h-3z" />
+                      <path d="M20 14v3h-1" />
+                      <path d="M14 20h3" />
+                      <path d="M20 20h1" />
+                    </svg>
                   </button>
                 </form>
 
