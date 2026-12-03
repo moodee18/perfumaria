@@ -152,12 +152,35 @@ if (preg_match('#^admin/staff/([^/]+)$#', $route, $m) && $method === 'PUT') {
     if ($targetId === $actor['id'] && $disabled === 1) {
         jsonOut(['error' => 'No puedes desactivar tu propia cuenta de administrador.'], 409);
     }
-    $pdo->prepare('UPDATE User SET role = ?, disabled = ? WHERE id = ?')->execute([$role, $disabled, $targetId]);
+    if (!empty($body['name']) && !empty($body['email'])) {
+        $pdo->prepare('UPDATE User SET name = ?, email = ?, role = ?, disabled = ? WHERE id = ?')
+            ->execute([trim((string)$body['name']), strtolower(trim((string)$body['email'])), $role, $disabled, $targetId]);
+    } else {
+        $pdo->prepare('UPDATE User SET role = ?, disabled = ? WHERE id = ?')->execute([$role, $disabled, $targetId]);
+    }
     if (!empty($body['password']) && strlen((string)$body['password']) >= 12) {
         $pdo->prepare('UPDATE User SET passwordHash = ? WHERE id = ?')->execute([password_hash((string)$body['password'], PASSWORD_BCRYPT), $targetId]);
     }
     addAudit($pdo, $actor['id'], 'staff.updated', 'User', $targetId, ['actorName' => $actor['name'], 'role' => $role, 'disabled' => (bool)$disabled]);
     jsonOut(['ok' => true]);
+}
+
+if (preg_match('#^admin/staff/([^/]+)$#', $route, $m) && $method === 'DELETE') {
+    $actor = requireAuth($pdo, ['ADMIN']);
+    $targetId = $m[1];
+    if ($targetId === $actor['id']) {
+        jsonOut(['error' => 'No puedes eliminar tu propia cuenta de administrador.'], 409);
+    }
+    $pdo->prepare('DELETE FROM UserSession WHERE userId = ?')->execute([$targetId]);
+    try {
+        $pdo->prepare('DELETE FROM User WHERE id = ?')->execute([$targetId]);
+        addAudit($pdo, $actor['id'], 'staff.deleted', 'User', $targetId, ['actorName' => $actor['name']]);
+        jsonOut(['ok' => true, 'deleted' => true]);
+    } catch (Throwable) {
+        $pdo->prepare('UPDATE User SET disabled = 1 WHERE id = ?')->execute([$targetId]);
+        addAudit($pdo, $actor['id'], 'staff.disabled_instead_of_delete', 'User', $targetId, ['actorName' => $actor['name']]);
+        jsonOut(['ok' => true, 'deleted' => false, 'message' => 'El usuario tiene historial y fue desactivado para conservar la auditoría.']);
+    }
 }
 
 if ($route === 'admin/staff' && $method === 'POST') {

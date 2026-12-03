@@ -9,6 +9,7 @@ import { downloadLoyaltyCardPngAndOpenWhatsApp, openLoyaltyCardPdf } from "./com
 import { LuxuryStoreHero } from "./components/LuxuryStoreHero";
 import { ProductsManagerPanel } from "./components/ProductsManagerPanel";
 import { PublicQrCardView } from "./components/PublicQrCardView";
+import { UsersRolesPanel } from "./components/UsersRolesPanel";
 import {
   MaterialMovement,
   materialTypeLabel,
@@ -23,7 +24,7 @@ import {
   WebOrderRecord,
 } from "./components/OperationsPanels";
 
-type Tab = "pos" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard";
+type Tab = "pos" | "cashcut" | "products" | "materials" | "barcodes" | "loyalty" | "store" | "dashboard" | "users";
 
 type CartItem = {
   key: string;
@@ -607,6 +608,7 @@ export function App() {
           <small style={{ color: "#9c8b75", fontSize: "0.68rem", letterSpacing: "0.14em", padding: "12px 12px 2px" }}>TIENDA Y DIRECCIÓN</small>
           {([
             ...(user.role !== "CASHIER" ? ([["dashboard", "Panel de Dirección"]] as Array<[Tab, string]>) : []),
+            ...(user.role === "ADMIN" ? ([["users", "Usuarios y Roles"]] as Array<[Tab, string]>) : []),
             ["store", "Tienda en línea"],
           ] as Array<[Tab, string]>).map(([id, label]) => (
             <button key={id} className={`nav-btn ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); setMobileMenuOpen(false); }}>
@@ -643,7 +645,8 @@ export function App() {
               {tab === "barcodes" && "Códigos de barras y Etiquetas"}
               {tab === "loyalty" && "Tarjetas de Lealtad y Mayoristas"}
               {tab === "store" && "Tienda en línea"}
-              {tab === "dashboard" && "Panel de Dirección y Personal"}
+              {tab === "dashboard" && "Panel de Dirección"}
+              {tab === "users" && "Usuarios y Roles"}
             </h1>
             </div>
           </div>
@@ -1425,6 +1428,16 @@ export function App() {
               />
             </div>
           </>
+        )}
+
+        {/* ==================== USUARIOS Y ROLES ==================== */}
+        {tab === "users" && user.role === "ADMIN" && (
+          <UsersRolesPanel
+            currentUserId={user.id}
+            securityEvents={securityEvents}
+            onDone={async (msg) => { setNotice(msg); await loadAll(); }}
+            onError={setError}
+          />
         )}
 
         {/* ==================== PANEL DE DIRECCIÓN Y EQUIPO ==================== */}

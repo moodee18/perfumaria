@@ -7,7 +7,7 @@ namespace Perfumaria.Api.Endpoints;
 
 public record LoginRequest(string Email, string Password);
 public record CreateStaffRequest(string Name, string Email, string Password, string Role);
-public record UpdateStaffRequest(string Role, bool Disabled, string? Password);
+public record UpdateStaffRequest(string? Name, string? Email, string Role, bool Disabled, string? Password);
 
 public static class AuthEndpoints
 {
@@ -93,6 +93,8 @@ public static class AuthEndpoints
             var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (target is null) return Results.NotFound(new { error = "Usuario no encontrado." });
 
+            if (!string.IsNullOrWhiteSpace(req.Name)) target.Name = req.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(req.Email)) target.Email = req.Email.Trim().ToLowerInvariant();
             target.Role = req.Role;
             target.Disabled = req.Disabled;
             if (!string.IsNullOrWhiteSpace(req.Password) && req.Password.Length >= 12)
@@ -101,6 +103,37 @@ public static class AuthEndpoints
             security.AddAudit(actor.Id, "staff.updated", "User", target.Id, new { actorName = actor.Name, target.Role, target.Disabled });
             await db.SaveChangesAsync();
             return Results.Ok(new { ok = true });
+        });
+
+        app.MapDelete("/api/admin/staff/{id}", async (
+            string id,
+            PerfumariaDbContext db,
+            SecurityService security,
+            HttpContext http) =>
+        {
+            var actor = await security.GetAuthenticatedUserAsync(http);
+            if (actor is null || actor.Role != Roles.Admin)
+                return Results.Json(new { error = "Solo Administración puede eliminar usuarios." }, statusCode: 403);
+
+            if (id == actor.Id)
+                return Results.Conflict(new { error = "No puedes eliminar tu propia cuenta de administrador." });
+
+            var target = await db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (target is null) return Results.NotFound(new { error = "Usuario no encontrado." });
+
+            try
+            {
+                db.Users.Remove(target);
+                security.AddAudit(actor.Id, "staff.deleted", "User", id, new { actorName = actor.Name, target.Email });
+                await db.SaveChangesAsync();
+                return Results.Ok(new { ok = true, deleted = true });
+            }
+            catch
+            {
+                target.Disabled = true;
+                await db.SaveChangesAsync();
+                return Results.Ok(new { ok = true, deleted = false, message = "El usuario tiene historial y fue desactivado." });
+            }
         });
 
         app.MapPost("/api/admin/staff", async (
