@@ -48,9 +48,9 @@ const STORY_STEPS: StoryStep[] = [
 
 const PROCESS_STAGES = [
   { num: "01", title: "Selección de esencia", desc: "Elegimos esencias concentradas de alta fijación con perfiles amaderados, florales, cítricos y orientales." },
-  { num: "02", title: "Equilibrio exacto", desc: "Cada tamaño (15, 30, 50, 100 o 120 ml) respeta su proporción precisa para mantener la intensidad original." },
-  { num: "03", title: "Preparación al momento", desc: "Preparamos tu fragancia frente a ti, asegurando frescura total y cero almacenamiento prolongado." },
-  { num: "04", title: "Frasco nuevo o rellenado", desc: "Llévatelo en envase de vidrio con atomizador de lujo o trae tu propio frasco para rellenarlo." },
+  { num: "02", title: "Equilibrio exacto", desc: "Cada tamaño (5, 10, 30, 60, 100 o 120 ml) respeta su proporción precisa para mantener la intensidad original." },
+  { num: "03", title: "Preparación al momento", desc: "Preparamos tu fragancia para ti, asegurando frescura total y cero almacenamiento prolongado." },
+  { num: "04", title: "Frasco nuevo o rellenado", desc: "Llévatelo en envase de vidrio con atomizador de lujo." },
 ];
 
 export function LuxuryStoreHero({
@@ -469,8 +469,7 @@ export function LuxuryStoreHero({
               </h2>
               <div className="moenda-metrics-row">
                 <div><strong>100%</strong><span>Preparado al momento</span></div>
-                <div><strong>15–120 ml</strong><span>El tamaño que prefieras</span></div>
-                <div><strong>Rellenado</strong><span>Trae tu propio envase</span></div>
+                <div><strong>5–120 ml</strong><span>El tamaño que prefieras</span></div>
                 <div><strong>México</strong><span>Envíos a todo el país</span></div>
               </div>
             </div>
